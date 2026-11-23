@@ -12,7 +12,7 @@
   const DAY0 = Date.UTC(2026, 0, 1);
   const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   const DOW = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-  const LOOMS = { e: "Easy", n: "Normal", h: "Hard", "": "Before the looms" };
+  const LOOMS = { e: "Easy", n: "Normal", h: "Hard", "": "Before the looms", j: "The journey (2.0)" };
   /* Loom's ladder (GDD 19.2): a rung's day result names it "r1", "r2", ... */
   const RUNGS = ["", "Cotton", "Linen", "Wool", "Velvet", "Silk", "Satin", "Silver", "Gold", "Diamond"];
   const rungName = (lv) => "Level " + lv + (RUNGS[lv] ? " · " + RUNGS[lv] : "");
@@ -160,7 +160,8 @@
                  ["Android dismissed", "reminder_permission:dismissed"], ["Switched on at the solve (Android 12-)", "reminder_offered:on"],
                  ["Turned off on the box", "reminder_declined"], ["Opened the game", "reminder_opened"],
                  ["Offered, up to 1.5.2", "reminder_offered"], ["Refused by Android, up to 1.5.2", "reminder_permission_denied"]],
-      use: [["Statistics", "stats_opened"], ["Quilt", "quilt_opened"], ["Archive", "archive_opened"], ["Replayed solution", "solution_replayed"],
+      use: [["Shop (2.0)", "shop_opened"], ["Hint or cut (2.0)", "hint_taken"], ["Other booster (2.0)", "extra_weave_taken"],
+            ["Statistics", "stats_opened"], ["Quilt", "quilt_opened"], ["Archive", "archive_opened"], ["Replayed solution", "solution_replayed"],
             ["Help", "help_opened"], ["Shared a result", "share_pressed"]],
     },
     pocketfoundry: {
@@ -605,6 +606,63 @@
     if (d.ps) return squadronProgress(d);
     if (d.ash) return ashenProgress(d);
     if (d.note) return [card(null, empty(d.note))];
+    const journey = journeyCards(d.journey);
+    const old = loomOld(d);
+    if (!journey.length) return old;
+    return journey.concat(old.length && (d.results.length || (d.rungs || []).length)
+      ? [card("Loom 1.x, before 2.0", h("div", { class: "small", text: "The daily looms and the climb, as builds up to 47 sent them. 2.0 adds nothing here." }))].concat(old) : []);
+  };
+
+  /* Loom 2.0's journey (versionCode 48 on): where players stop, level by level. */
+  const TIERS = { own: "", hard: "hard", easy: "breather" };
+  function journeyCards(J) {
+    if (!J || (!J.levels.length && !J.players.length)) return [];
+    const L = J.levels, top = L.length ? Math.max(...L.map((r) => r.lv)) : 0;
+    const best = J.best || [], players = sumBy(best, (r) => r.n);
+    const atLeast = (lv) => sumBy(best.filter((r) => r.best >= lv), (r) => r.n);
+    const fd = J.firstDay || [], newbies = sumBy(fd, (r) => r.n);
+    const fdAtLeast = (lv) => sumBy(fd.filter((r) => r.best >= lv), (r) => r.n);
+    const med = (() => { let k = 0; for (const r of best) { k += r.n; if (k * 2 >= players) return r.best; } return null; })();
+    const P = (name, value) => J.places.filter((r) => r.name === name && (value === undefined || r.value === value));
+    const pn = (name) => sumBy(P(name), (r) => r.n);
+    const out = [tiles([
+      ["Players on the journey", int(players), "since " + dayLabel(J.since)],
+      ["Furthest level, median", med === null ? "–" : String(med), "solved, per player"],
+      ["Reached level 10", share(atLeast(10), players), "solved it"],
+      ["New players past level 3", share(fdAtLeast(3), newbies), "on their first day"]])];
+    const STEPS = [1, 2, 3, 4, 5, 7, 10, 15, 20, 30, 40, 60, 80, 100, 140, 180].filter((lv) => lv <= Math.max(top, 10));
+    out.push(h("div", { class: "grid2" },
+      card("How far players get", h("div", { class: "small", text: "Players who solved at least that level, of every player who opened one, in the range." }),
+        hbars(STEPS.map((lv) => ({ label: "Level " + lv, n: atLeast(lv) })), players || null)),
+      card("New players, first day", h("div", { class: "small", text: "Of new players on 2.0, how many solved at least that level on the day they installed. Those who never opened a level count as none." }),
+        hbars([0].concat(STEPS.slice(0, 9)).map((lv) => ({ label: lv ? "Level " + lv : "Opened the game", n: lv ? fdAtLeast(lv) : newbies })), newbies || null))));
+    out.push(card("Level by level", h("div", { class: "small", text: "Players: installs that opened the level. Solved: of them, those who solved it. Lives lost: given up when out of tries; left: walked away after a wrong order. Stars and orders: average per solve. Time: average first solve. Boosters: hints, cuts, extra tries, continues, lives." }),
+      L.length ? table(["Level", "Chapter", "Kind", "Players", "Solved", "Lives lost", "Left", "Stars", "Orders", "Time", "Hints", "Boosters"],
+        L.map((r) => ["Level " + r.lv, RUNGS[r.ch] || (r.ch ? String(r.ch) : "–"), TIERS[r.tier] === undefined ? (r.tier || "–") : TIERS[r.tier] || "–",
+          int(r.players), share(r.solvers, r.players), int(r.failed), int(r.left_),
+          r.stars === null ? "–" : r.stars.toFixed(1), r.attempts === null ? "–" : r.attempts.toFixed(1), dur(r.seconds), int(r.hints), int(r.boosters)])) : empty()));
+    const B = J.boosters || [];
+    const KIND = { "hint_taken:hint": "Hint", "hint_taken:cut": "Cut a move", "extra_weave_taken:tries": "+2 tries", "extra_weave_taken:continue": "Continue (+3)",
+                   "extra_weave_taken:lives": "Refill lives", "extra_weave_taken:life": "One life" };
+    out.push(h("div", { class: "grid2" },
+      card("Boosters", B.length ? table(["Booster", "Paid with", "Used", "Players"],
+        B.map((r) => [KIND[r.name + ":" + r.kind] || (r.name + " " + r.kind), r.source === "ad" ? "advert" : (r.source || "–"), int(r.n), int(r.players)])) : empty()),
+      card("The shop, offers and the daily puzzle", hbars([["Shop opened", pn("shop_opened")],
+        ["Offer: out of tries", sumBy(P("offer_shown", "fail"), (r) => r.n)], ["Offer: out of lives", sumBy(P("offer_shown", "nolives"), (r) => r.n)],
+        ["Offer: short of coins", sumBy(P("offer_shown", "poor"), (r) => r.n)], ["Rewarded adverts watched", pn("rewarded_ad_completed")],
+        ["Adverts between levels", pn("interstitial_shown")], ["Purchases completed", pn("purchase_completed")],
+        ["Daily puzzle started", pn("puzzle_started")], ["Daily puzzle solved", pn("puzzle_solved")], ["Daily puzzle failed", pn("puzzle_failed")],
+        ["Help opened", pn("help_opened")], ["Shared", pn("share_pressed")], ["Asked for a review", pn("review_requested")]].map(([l, v]) => ({ label: l, n: v })), null))));
+    const PL = J.players;
+    out.push(card("Players, latest first", h("div", { class: "small", text: "Each install's most recent state, from its user properties." }),
+      PL.length ? table(["Install", "Phone", "Last seen", "Last level solved", "Days played", "Daily streak", "Payer", "Version", "Events"],
+        PL.map((p) => [p.install, p.model || "unknown", p.t ? new Date(p.t).toISOString().slice(5, 16).replace("T", " ") : "–",
+          p.u.best_level ?? "–", p.u.days_played ?? "–", p.u.streak ?? "–", p.u.payer ? "yes" : "no", p.u.app_version || "–", int(p.events)])) : empty()));
+    return out;
+  }
+
+  /* Loom 1.x: the daily looms and the climb. */
+  function loomOld(d) {
     const looms = ["e", "n", "h", ""].filter((l) => d.results.some((r) => r.loom === l) || pick(d.opened, "puzzle_started", l).length);
     const climb = climbCards(d);
     if (!looms.length) return climb.length ? climb : [card("The day, per loom", empty())];
@@ -643,7 +701,7 @@
         ["Hints taken", ev("hint_taken")], ["Extra weaves taken", ev("extra_weave_taken")], ["Archive days opened", ev("archive_opened")],
         ["Streak of 7 days or more, today", (d.s7 && d.s7.s7) || 0]].concat(d.milestones.map((m) => ["Milestone " + m.value, m.players])).map(([l, v]) => ({ label: l, n: v })), null))));
     return climb.concat(out);
-  };
+  }
 
   /* The ladder, first on the page once there is any: rung by rung, then how
      far each day's climb got, then the shop and Live weave. */

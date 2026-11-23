@@ -67,6 +67,13 @@ const EV = `ev AS (
 
 const X = (k) => `json_extract(v, '$.x.${k}')`;
 
+/* Loom 2.0 (versionCode 48 on, 23 November 2026 in production) is a journey of levels: no
+   day_result any more. A level solved (rung_solved) or a daily puzzle solved counts as a win; a
+   life lost (rung_failed) as a loss, or as left when the player walked away (left 1); a daily
+   puzzle failed as a loss. 1.x sent rung_* and puzzle_* beside its day_result, so they count
+   only from 48, never twice. */
+const J = "(game = 'loom' AND COALESCE(vc, 0) >= 48)";
+
 export function statements(from) {
   const s = [];
 
@@ -88,10 +95,13 @@ export function statements(from) {
                                wins, losses, left_, hints, ads, ad_micros, streak, payer)
     SELECT game, install, d, MAX(platform), MAX(bld), MAX(vc), MAX(country), COUNT(*), COUNT(DISTINCT s),
            CAST(SUM(COALESCE(${X("engagement_time_msec")}, 0)) / 1000 AS INTEGER),
-           SUM(CASE WHEN (n = 'day_result' AND ${X("result")} = 'solved') OR (n = 'level_end' AND ${X("success")} = 1) THEN 1 ELSE 0 END),
+           SUM(CASE WHEN (n = 'day_result' AND ${X("result")} = 'solved') OR (n = 'level_end' AND ${X("success")} = 1)
+                      OR (${J} AND n IN ('rung_solved', 'puzzle_solved')) THEN 1 ELSE 0 END),
            SUM(CASE WHEN (n = 'day_result' AND ${X("result")} = 'failed')
-                      OR (n = 'level_end' AND ${X("success")} = 0 AND COALESCE(${X("left")}, 0) = 0) THEN 1 ELSE 0 END),
-           SUM(CASE WHEN (n = 'day_result' AND ${X("result")} = 'left') OR (n = 'level_end' AND ${X("left")} = 1) THEN 1 ELSE 0 END),
+                      OR (n = 'level_end' AND ${X("success")} = 0 AND COALESCE(${X("left")}, 0) = 0)
+                      OR (${J} AND ((n = 'rung_failed' AND COALESCE(${X("left")}, 0) = 0) OR n = 'puzzle_failed')) THEN 1 ELSE 0 END),
+           SUM(CASE WHEN (n = 'day_result' AND ${X("result")} = 'left') OR (n = 'level_end' AND ${X("left")} = 1)
+                      OR (${J} AND n = 'rung_failed' AND ${X("left")} = 1) THEN 1 ELSE 0 END),
            SUM(CASE WHEN n IN ('hint_taken', 'hint_used') THEN 1 ELSE 0 END),
            SUM(CASE WHEN n = 'rewarded_ad_completed' THEN 1 ELSE 0 END),
            SUM(CASE WHEN n = 'ad_paid' THEN CAST(ROUND(COALESCE(${X("value")}, 0) * 1000000) AS INTEGER) ELSE 0 END),

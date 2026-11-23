@@ -120,8 +120,9 @@ const PAGES = {
     /* A first result on the first day: for Loom, a day solved or failed (va_day_result); for the
        other games, a level won (level_end with success, counted into va_daily_user.wins). */
     const first = c.game === "loom"
-      ? `EXISTS (SELECT 1 FROM va_day_result r WHERE r.game = ${c.G} AND r.install = coh.install
-                 AND r.played = coh.fd AND r.result <> 'left')`
+      ? `(EXISTS (SELECT 1 FROM va_day_result r WHERE r.game = ${c.G} AND r.install = coh.install
+                  AND r.played = coh.fd AND r.result <> 'left')
+         OR EXISTS (SELECT 1 FROM du x WHERE x.install = coh.install AND x.day = coh.fd AND x.vc >= 48 AND x.wins + x.losses > 0))`
       : `EXISTS (SELECT 1 FROM du x WHERE x.install = coh.install AND x.day = coh.fd AND x.wins > 0)`;
     const series = await c.all(`WITH ${c.W}
       SELECT i.fd AS day, COALESCE(i.src_source, 'unknown') AS source, COUNT(*) AS n
@@ -163,8 +164,13 @@ const PAGES = {
       FROM coh WHERE fd <= ${c.T - 7} GROUP BY label ORDER BY n DESC LIMIT 8`);
     const firstLoom = `(SELECT r.loom FROM va_day_result r WHERE r.game = ${c.G} AND r.install = coh.install
                         AND r.played = coh.fd AND r.archive IS NOT 1 ORDER BY r.puzzle LIMIT 1)`;
-    const firstResult = `(SELECT MAX(CASE r.result WHEN 'solved' THEN 'solved' WHEN 'failed' THEN 'failed' ELSE 'left' END)
-                          FROM va_day_result r WHERE r.game = ${c.G} AND r.install = coh.install AND r.played = coh.fd)`;
+    /* Loom 2.0 (versionCode 48 on) writes no day result: its first day is "the journey", and its
+       first result is read from the day's wins, losses and levels left (va_daily_user). */
+    const firstResult = `COALESCE((SELECT MAX(CASE r.result WHEN 'solved' THEN 'solved' WHEN 'failed' THEN 'failed' ELSE 'left' END)
+                          FROM va_day_result r WHERE r.game = ${c.G} AND r.install = coh.install AND r.played = coh.fd),
+                         (SELECT CASE WHEN x.wins > 0 THEN 'solved' WHEN x.losses > 0 THEN 'failed' WHEN x.left_ > 0 THEN 'left' END
+                          FROM du x WHERE x.install = coh.install AND x.day = coh.fd AND x.vc >= 48))`;
+    const firstJourney = `(SELECT 'j' FROM du x WHERE x.install = coh.install AND x.day = coh.fd AND x.vc >= 48)`;
     const churn = await c.all(`WITH ${c.W}, lastday AS (SELECT install, MAX(day) AS ld FROM du GROUP BY install)
       SELECT CASE WHEN COALESCE(d.streak, 0) <= 1 THEN '1' WHEN d.streak = 2 THEN '2' WHEN d.streak = 3 THEN '3'
                   WHEN d.streak <= 6 THEN '4–6' WHEN d.streak <= 13 THEN '7–13' ELSE '14+' END AS label, COUNT(*) AS n
@@ -178,7 +184,7 @@ const PAGES = {
       today: c.T, cols: COLS, sizes, cells, last,
       segments: {
         source: await d7("COALESCE(src_source, 'unknown')"),
-        loom: c.game === "loom" ? await d7(`COALESCE(${firstLoom}, 'none')`) : [],
+        loom: c.game === "loom" ? await d7(`COALESCE(${firstLoom}, ${firstJourney}, 'none')`) : [],
         first: c.game === "loom" ? await d7(`COALESCE(${firstResult}, 'no result')`) : [],
       },
       churn, returned: back.n || 0,
@@ -239,6 +245,7 @@ const PAGES = {
     if (c.game === "papersquadron") return squadronProgress(c);
     if (c.game === "sombra") return ashenProgress(c);
     if (c.game !== "loom") return { note: "This game's progress pages arrive with its events." };
+    const journey = await loomJourney(c);
     const R = `va_day_result WHERE game = ${c.G} AND played BETWEEN ${c.F} AND ${c.T}
                AND install IN (SELECT install FROM va_daily_user WHERE game = ${c.G} AND ${c.BF("build")})`;
     const results = await c.all(`SELECT loom, result, COUNT(*) AS n FROM ${R} GROUP BY loom, result`);
@@ -277,7 +284,7 @@ const PAGES = {
         SELECT install, puzzle, MAX(CASE WHEN result = 'solved' THEN CAST(SUBSTR(loom, 2) AS INTEGER) ELSE 0 END) AS lv
         FROM ${R} AND loom LIKE 'r%' AND COALESCE(archive, 0) = 0 GROUP BY install, puzzle) GROUP BY MIN(lv, 10)`);
     const climb = await eventSum(c, ["climb_ended", "shop_opened", "live_weave_toggled", "panel_closed"], "");
-    return { results, opened, tries, secs, weekday, ladder, streak, s7, quilt, events, milestones, rungs, reach, reached, climb };
+    return { journey, results, opened, tries, secs, weekday, ladder, streak, s7, quilt, events, milestones, rungs, reach, reached, climb };
   },
 
   async money(c) {
@@ -632,6 +639,68 @@ async function squadronProgress(c) {
   const gear = await c.all(`SELECT ${X("item_id")} AS item, COUNT(*) AS n FROM ${E} AND ${N} = 'gear_bought'
     GROUP BY item ORDER BY n DESC LIMIT 15`);
   return { ps: true, since: from, worlds, ends, ledger, packs, short, gear };
+}
+
+/* Loom 2.0's journey (Loom's ANALYTICS.md §9; versionCode 48 on): levels in order, each opened
+   (rung_started: level, tier, chapter), solved (rung_solved: attempts, stars, seconds, hints, first)
+   or a life lost (rung_failed, left 1 when walked away); boosters, the shop, offers and the daily
+   puzzle. Raw batches, so at most 90 days, and only builds from 48: 1.x's climb sent the same
+   names with other meanings. */
+async function loomJourney(c) {
+  const from = Math.max(c.F, c.T - 89);
+  const X = (k) => `json_extract(e.value, '$.x.${k}')`;
+  const N = `json_extract(e.value, '$.n')`;
+  const D = `COALESCE(json_extract(e.value, '$.d'), b.day)`;
+  const LV = `CAST(${X("level")} AS INTEGER)`;
+  /* Google's robots say 'release' in the raw batches; the installs the nightly rule marked as testers
+     are left out of every view but Tests and Every build, as the summaries leave them out. */
+  const ROBOTS = c.build === "debug" || c.build === "all" ? "1 = 1"
+    : `b.install NOT IN (SELECT install FROM va_install WHERE game = ${c.G} AND tester = 1)`;
+  const E = `va_batch b, json_each(b.events) e WHERE b.game = ${c.G} AND b.day BETWEEN ${from} AND ${c.T} AND COALESCE(b.vc, 0) >= 48
+             AND ${c.BF(`COALESCE(${X("build")}, 'release')`)} AND ${c.NOTOWN("b.install")} AND ${ROBOTS}`;
+  const levels = await c.all(`SELECT ${LV} AS lv, MAX(${X("tier")}) AS tier, MAX(${X("chapter")}) AS ch,
+      COUNT(DISTINCT CASE WHEN ${N} = 'rung_started' THEN b.install END) AS players,
+      SUM(CASE WHEN ${N} = 'rung_started' THEN 1 ELSE 0 END) AS starts,
+      COUNT(DISTINCT CASE WHEN ${N} = 'rung_solved' THEN b.install END) AS solvers,
+      SUM(CASE WHEN ${N} = 'rung_failed' AND COALESCE(${X("left")}, 0) = 0 THEN 1 ELSE 0 END) AS failed,
+      SUM(CASE WHEN ${N} = 'rung_failed' AND ${X("left")} = 1 THEN 1 ELSE 0 END) AS left_,
+      AVG(CASE WHEN ${N} = 'rung_solved' THEN ${X("stars")} END) AS stars,
+      AVG(CASE WHEN ${N} = 'rung_solved' THEN ${X("attempts")} END) AS attempts,
+      AVG(CASE WHEN ${N} = 'rung_solved' AND ${X("first")} = 1 THEN ${X("seconds")} END) AS seconds,
+      SUM(CASE WHEN ${N} = 'hint_taken' THEN 1 ELSE 0 END) AS hints,
+      SUM(CASE WHEN ${N} = 'extra_weave_taken' THEN 1 ELSE 0 END) AS boosters
+    FROM ${E} AND ${N} IN ('rung_started', 'rung_solved', 'rung_failed', 'hint_taken', 'extra_weave_taken') AND ${LV} > 0
+    GROUP BY lv ORDER BY lv LIMIT 400`);
+  /* Each player's furthest level solved in the range (0: opened levels, solved none). */
+  const best = await c.all(`SELECT best, COUNT(*) AS n FROM (
+      SELECT b.install, MAX(CASE WHEN ${N} = 'rung_solved' THEN ${LV} ELSE 0 END) AS best
+      FROM ${E} AND ${N} IN ('rung_started', 'rung_solved') GROUP BY b.install) GROUP BY best ORDER BY best`);
+  /* New players, on their first day: how far they got. Those who never opened a level count at 0. */
+  const firstDay = await c.all(`WITH ${c.W}, x AS (
+      SELECT b.install AS install, ${D} AS d, MAX(CASE WHEN ${N} = 'rung_solved' THEN ${LV} ELSE 0 END) AS best
+      FROM ${E} AND ${N} IN ('rung_started', 'rung_solved') GROUP BY b.install, d)
+    SELECT COALESCE(x.best, 0) AS best, COUNT(*) AS n
+    FROM inst i JOIN du d ON d.install = i.install AND d.day = i.fd AND d.vc >= 48
+    LEFT JOIN x ON x.install = i.install AND x.d = i.fd
+    WHERE i.fd BETWEEN ${from} AND ${c.T} GROUP BY 1 ORDER BY 1`);
+  const boosters = await c.all(`SELECT ${N} AS name, COALESCE(${X("kind")}, '') AS kind, COALESCE(${X("source")}, '') AS source,
+      COUNT(*) AS n, COUNT(DISTINCT b.install) AS players
+    FROM ${E} AND ${N} IN ('hint_taken', 'extra_weave_taken') GROUP BY name, kind, source ORDER BY n DESC`);
+  const places = await c.all(`SELECT ${N} AS name, COALESCE(${X("placement")}, ${X("item_id")}, '') AS value,
+      COUNT(*) AS n, COUNT(DISTINCT b.install) AS players
+    FROM ${E} AND ${N} IN ('puzzle_started', 'puzzle_solved', 'puzzle_failed', 'shop_opened', 'offer_shown', 'interstitial_shown',
+                           'rewarded_ad_completed', 'purchase_completed', 'help_opened', 'share_pressed', 'review_requested')
+    GROUP BY name, value`);
+  const players = await c.all(`SELECT p.install AS install, p.u AS u, p.t AS t, i.dev_model AS model, p.events AS events FROM (
+      SELECT b.install, json_extract(e.value, '$.u') AS u, json_extract(e.value, '$.t') AS t,
+             COUNT(*) OVER (PARTITION BY b.install) AS events,
+             ROW_NUMBER() OVER (PARTITION BY b.install
+                                ORDER BY json_extract(e.value, '$.u') IS NULL, json_extract(e.value, '$.t') DESC) AS rn
+      FROM ${E}) p LEFT JOIN va_install i ON i.game = ${c.G} AND i.install = p.install
+    WHERE p.rn = 1 ORDER BY p.t DESC LIMIT 30`);
+  return { since: from, levels, best, firstDay, boosters, places,
+    players: players.map((p) => ({ install: String(p.install).slice(0, 8), model: p.model, t: p.t, events: p.events,
+      u: (() => { try { return JSON.parse(p.u) || {}; } catch (e) { return {}; } })() })) };
 }
 
 /* GDD_LOOM.md §21: the eight gates, each with its number, its line and its sample. */

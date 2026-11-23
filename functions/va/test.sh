@@ -260,6 +260,20 @@ is "AshenRise's play is kept, its streak among the properties" "$(post /collect 
 post /collect "{\"v\":1,\"g\":\"loom\",\"i\":\"$SAME\",\"p\":\"app\",\"e\":[
   {\"n\":\"purchase_completed\",\"t\":$NOW,\"s\":\"2\",\"d\":$TD,\"x\":{\"build\":\"release\",\"placement\":\"hint\",\"item_id\":\"loom_hints_10\"}},
   {\"n\":\"purchase\",\"t\":$NOW,\"s\":\"2\",\"d\":$TD,\"x\":{\"build\":\"release\",\"item_id\":\"loom_hints_10\",\"value\":0.99}}]}" >/dev/null
+# Loom 2.0 (versionCode 48): the journey. Level 1 solved, level 2 a life lost, level 3 left after a
+# wrong order, a move cut with coins, the daily puzzle solved; and a 1.x build's rung_solved, which
+# must not count as a win (1.x sent it beside its day_result).
+J2=67676767-8989-0101-2323-454545454545
+je () { echo "{\"n\":\"$1\",\"t\":$NOW,\"s\":\"j1\",\"d\":$TD,\"x\":{\"build\":\"release\"$2},\"u\":{\"best_level\":1,\"payer\":0,\"app_version\":\"2.0.0\"}}"; }
+is "Loom 2.0's journey is kept, not refused"                 "$(post /collect "{\"v\":1,\"g\":\"loom\",\"i\":\"$J2\",\"p\":\"app\",\"vc\":49,\"e\":[
+  $(je app_open ',"cause":"launcher"'),
+  $(je rung_started ',"level":1,"tier":"own","chapter":1'), $(je rung_solved ',"level":1,"attempts":2,"stars":3,"seconds":40,"hints":0,"tier":"own","first":1'),
+  $(je rung_started ',"level":2,"tier":"own","chapter":1'), $(je hint_taken ',"level":2,"source":"coins","kind":"cut","attempt_number":1'),
+  $(je rung_failed ',"level":2,"attempts":6,"tier":"own"'),
+  $(je rung_started ',"level":3,"tier":"hard","chapter":1'), $(je rung_failed ',"level":3,"attempts":1,"tier":"hard","left":1'),
+  $(je puzzle_started ',"day_number":'$TD), $(je puzzle_solved ',"day_number":'$TD',"attempt_count":2,"seconds":30,"streak":1')]}")" '{"ok":true,"kept":10,"refused":0,"purchases":0}'
+J1=78787878-9090-1212-3434-565656565656
+post /collect "{\"v\":1,\"g\":\"loom\",\"i\":\"$J1\",\"p\":\"app\",\"vc\":47,\"e\":[$(je rung_solved ',"level":1,"attempts":1')]}" >/dev/null
 # Pocket Foundry names a completed purchase `purchase`; Paper Squadron's older builds send a failure
 # without a state, and a cancellation as iap_cancelled.
 PFI=89898989-0101-2323-4545-676767676767
@@ -285,6 +299,12 @@ is "and never another game's"                                 "$(api "engagement
 is "Pocket Foundry's progress page lists its player"        "$(api "progress?game=pocketfoundry&build=lab" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d.get("pf"), [p["install"] for p in d["players"]])')" "True ['12121212']"
 is "Loom's progress page shows the climb, rung by rung"   "$(api "progress?game=loom&build=release" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(sorted((r["lv"],r["result"]) for r in d["rungs"]), sorted((r["lv"],r["players"]) for r in d["reach"]), [(r["lv"],r["n"]) for r in d["reached"]])')" "[(1, 'solved'), (2, 'solved'), (3, 'failed')] [(1, 1), (2, 1), (3, 1)] [(2, 1)]"
 is "and counts the climb's end and the shop"                "$(api "progress?game=loom&build=release" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(sorted((r["name"],r["events"]) for r in d["climb"]))')" "[('climb_ended', 1), ('panel_closed', 1), ('shop_opened', 1)]"
+pj2 () { python3 -c "import json,sys; d=json.load(sys.stdin); $1"; }
+is "Loom 2.0's levels are the day's wins, losses and levels left" "$(sql "SELECT wins, losses, left_ FROM va_daily_user WHERE game = 'loom' AND install = '$J2'")" "2|1|1"
+is "and 1.x's rung_solved is not counted twice"             "$(sql "SELECT wins FROM va_daily_user WHERE game = 'loom' AND install = '$J1'")" "0"
+is "Loom's progress page shows the journey, level by level" "$(api "progress?game=loom&build=release" | pj2 'j=d["journey"]; print([(r["lv"], r["tier"], r["players"], r["solvers"], r["failed"], r["left_"], r["hints"]) for r in j["levels"]], [(r["best"], r["n"]) for r in j["best"]])')" "[(1, 'own', 1, 1, 0, 0, 0), (2, 'own', 1, 0, 1, 0, 1), (3, 'hard', 1, 0, 0, 1, 0)] [(1, 1)]"
+is "with its boosters, daily puzzle and player"             "$(api "progress?game=loom&build=release" | pj2 'j=d["journey"]; print([(r["name"], r["kind"], r["source"]) for r in j["boosters"]], sorted(r["name"] for r in j["places"]), [(p["install"], p["u"]["best_level"]) for p in j["players"]])')" "[('hint_taken', 'cut', 'coins')] ['puzzle_solved', 'puzzle_started'] [('67676767', 1)]"
+is "and its new player's first day"                         "$(api "progress?game=loom&build=release" | pj2 'print([(r["best"], r["n"]) for r in d["journey"]["firstDay"]])')" "[(1, 1)]"
 is "Paper Squadron's progress page has its world, boss and pack" "$(api "progress?game=papersquadron&build=release" | python3 -c 'import json,sys; d=json.load(sys.stdin); w=d["worlds"][0]; print(d.get("ps"), w["world"], w["won"], w["bosses"], d["packs"]["n"], d["short"]["n"])')" "True classroom 1 1 1 1"
 is "its level_end counts as the day's win, with its time in game" "$(sql "SELECT wins, seconds FROM va_daily_user WHERE game = 'papersquadron' AND install = '$PSQ'")" "1|240"
 is "and Loom's own progress page never lists it"              "$(api "progress?game=loom&build=all" | grep -c '"pf":true')" "0"

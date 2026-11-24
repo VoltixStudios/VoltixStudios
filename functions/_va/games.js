@@ -57,6 +57,10 @@ const LOOM_EVENTS = [
 
 // AshenRise (codename sombra): ~/voltix_studios/Sombra/docs/ANALYTICS.md §3
 const SOMBRA_EVENTS = [
+  // Sent since 10 November 2026 (the day's tasks) and refused until listed here (found 24 November 2026).
+  "daily_task",
+  // Rating, share and reminders (S-022 to S-025, 24 November 2026).
+  "review_asked", "rate_opened", "feedback_opened", "share", "notify_asked", "notify_answer", "reminder_planned", "notif_open",
   "app_open", "app_hidden", "js_error", "consent_status", "save_issue", "settings_changed",
   "install_source", "tutorial_begin", "tutorial_step", "tutorial_complete", "first_session_step",
   "level_start", "level_end", "player_died", "boss_fight", "special_used",
@@ -138,6 +142,8 @@ const PAPERSQUADRON_PROPS = [
 // Reef & Seek: ~/voltix_studios/ReefSeek/docs/ANALYTICS.md, "Events" (registered 14 November 2026).
 // level_end carries success and left as AshenRise's does, so wins, losses and reefs left count the same way.
 const REEFSEEK_EVENTS = [
+  // In-app review and feedback rows (RS-036, 24 November 2026).
+  "review_asked", "rate_opened", "feedback_opened",
   "app_open", "app_hidden", "js_error", "consent_status", "install_source",
   "lesson_start", "lesson_done", "lesson_skip", "level_start", "level_end", "daily_done",
   "hint", "continue", "upgrade", "sea", "aquarium", "aquarium_open", "aquarium_play", "friend",
@@ -187,6 +193,8 @@ const MATSURILIGHTS_PROPS = [
 // level_end carries success and left as the other level games' do; rewarded adverts, offers, purchases
 // and reminders use the shared names the dashboard's Money and Engagement pages read.
 const LOSTSOCKS_EVENTS = [
+  // The share card (LS-017, 24 November 2026).
+  "share",
   "app_open", "first_open", "app_hidden", "js_error", "install_source", "consent_status", "first_session_step",
   "level_start", "level_end", "earn", "spend", "booster_used", "continue_used",
   "gift_shown", "gift_claimed", "basket_opened", "shop_open", "setting",
@@ -239,12 +247,13 @@ export const GAMES = {
     licence:
       "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA1GRoSCltuSyHPLETcWXTsPznJx19Y+WAMa/VkUqi2dxJiiBFKbyZfGJmdHreD8x2TgXHUUFOA9dinsqsf5BTBy71BJEwTrar9btQa4FT+4uu460BhmUUnd+Sq2cR2SJzXrGAAkn0r7gG3wOsheQ3MkXaXR3cMd7F8vXt8ulTpmHQPBguaiClz91FdsdX1RQ1YizhDL9yByc5rBd7YZzkkthhzaRwywKtp27wLu+cgNx60Cd1ZKURyn+3GldHnb0MVY735aYFS3uDF1y/2WBECuJsekzPmh1VtAB/3qJUQYAbMQYUOzVhwiZ/DJrsk0kn92Hu3CKMVQDizXpsCF3koQIDAQAB",
   },
-  // Not in Play Console yet, so it has no licence key: its purchases are stored, not verified.
+  // The licence key is MatsuriLights' PLAY_LICENCE_KEY, the one its Android build compiles in (added 24 November 2026).
   matsurilights: {
     pkg: "com.voltixstudios.matsurilights",
     events: new Set(MATSURILIGHTS_EVENTS),
     props: new Set(MATSURILIGHTS_PROPS),
-    licence: null,
+    licence:
+      "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAqL5zeYzr7dc0Fc8pYub3qhZ9a9tHVZcgps3ssICFJfBOlcGMaNy8mvdqbT5OoOZ2I1WyMdWB5FUCzuayWw9ZlRId5pHeSksWrhDkKCVRt3aZQo5h6JEsaWb1SwG16g1EdXja01WfSsS0+EzNM+MneibyRxiaupL2dXpLQFvikLjAYtec7lEsgqJCG7ZoPFVmSINx+wo8vgpMTF2IFB33FwJOXKWN4pvUhTmgtcuIsaanrG18j6PRdU46FdloXZYQUqawNyj6Vn9/mos5RIHQpwZ7r9RMULni93kZXoGT8/fnpM4JSGk2Gf3JjHLIpgO8XZNIpv1qR/WkILl8kByBPQIDAQAB",
   },
   // The licence key is LostSocks' PLAY_LICENCE_KEY, the one its Android build compiles in (added 19 November 2026).
   lostsocks: {

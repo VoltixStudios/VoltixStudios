@@ -44,10 +44,16 @@ def once(anchor, new):
     s = s.replace(anchor, new)
 
 URL = "https://voltixstudios.pages.dev/loom/play/"
-DESC = ("Loom, the daily pattern puzzle by Voltix Studios. Today's cloth, free in the "
+DESC = ("Loom: Daily Logic Puzzle, by Voltix Studios. Today's puzzle, free in the "
         "browser: the same one for everyone.")
 
-once("<title>Loom — daily pattern</title>", f"""<title>Loom — today's cloth</title>
+# The game's own <title>, whatever it says: 1.5.0 renamed it from "daily pattern"
+# to "daily puzzle" and the fixed anchor stopped every copy from then on.
+import re
+m = re.findall(r"<title>[^<]*</title>", s)
+if len(m) != 1:
+    sys.exit("expected exactly one <title> in the game, found %d" % len(m))
+once(m[0], f"""<title>Loom: Daily Logic Puzzle — today's puzzle</title>
 <!-- Copied from the Loom repository (game/index.html at {rev}) by
      tools/sync-loom.sh. Edit the game there and run the script again; an edit
      made here is lost on the next copy. -->
@@ -57,7 +63,7 @@ once("<title>Loom — daily pattern</title>", f"""<title>Loom — today's cloth<
 <link rel="apple-touch-icon" href="icon-512.png">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Voltix Studios">
-<meta property="og:title" content="Loom — today's cloth">
+<meta property="og:title" content="Loom: Daily Logic Puzzle — today's puzzle">
 <meta property="og:description" content="{DESC}">
 <meta property="og:url" content="{URL}">
 <meta property="og:image" content="{URL}icon-512.png">

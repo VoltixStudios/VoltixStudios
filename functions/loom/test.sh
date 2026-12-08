@@ -135,6 +135,13 @@ fr=$(npx --yes wrangler d1 execute loom --local --json --command "SELECT fresh, 
 is "a first day is marked on the loom too"            "$(echo "$fr" | grep -o '"fresh":1,"flost":0')" '"fresh":1,"flost":0'
 is "a build older than the looms with seven attempts still counts" "$(post "{\"d\":$DAY,\"a\":7,\"k\":\"oooooooooooooooo\"}" | grep -o '"solved":\[[0-9,]*\]')" '"solved":[2,3,1,0,0,1]'
 
+# Loom 2.1's daily puzzle (8 December 2026): "D" for the day's puzzle, "d" for the first week's gentler one.
+dd=$(post "{\"d\":$DAY,\"a\":2,\"s\":50,\"k\":\"ssssssssssssssss\",\"l\":\"D\",\"f\":$((DAY-20))}")
+is "2.1's daily puzzle is counted as D"               "$(echo "$dd" | grep -o '"l":"D","n":1,"solved":\[0,1,0,0,0,0,0,0\]')" '"l":"D","n":1,"solved":[0,1,0,0,0,0,0,0]'
+post "{\"d\":$DAY,\"a\":5,\"s\":90,\"k\":\"tttttttttttttttt\",\"l\":\"D\"}" >/dev/null
+is "and reads back by its letter, with everybody's tries" "$(curl -s "localhost:$PORT/loom/scores?d=$DAY&l=D" | grep -o '"l":"D","n":2,"solved":\[0,1,0,0,1,0,0,0\]')" '"l":"D","n":2,"solved":[0,1,0,0,1,0,0,0]'
+is "the first week's gentler puzzle is counted apart, as d" "$(post "{\"d\":$DAY,\"a\":1,\"s\":30,\"k\":\"ssssssssssssssss\",\"l\":\"d\",\"f\":$DAY}" | grep -o '"l":"d","n":1')" '"l":"d","n":1'
+
 echo
 if [ $fail -eq 0 ]; then echo "$pass checks passed."; else echo "$pass passed, $fail FAILED."; fi
 exit $([ $fail -eq 0 ] && echo 0 || echo 1)

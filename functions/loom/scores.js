@@ -62,7 +62,11 @@ const DAY0 = Date.UTC(2026, 0, 1);              // Loom counts days from here
    only a build older than the looms writes there, and its longest day was a
    Sunday of five tries and two extra. */
 const MAXTRIES = 8;
-const LOOMS = ["e", "n", "h", "L"];
+/* "D" and "d" are Loom 2.1's daily puzzle (8 December 2026): "D" the day's puzzle, "d" the gentler
+   one a player gets in their first seven days. Each is counted like a loom, one row a day in
+   loom_result, its attempts 1 to 8 ("8" meaning eight or more) and 0 for a puzzle given up, so a
+   player is compared only with the people who had the same puzzle. No new table, no new column. */
+const LOOMS = ["e", "n", "h", "L", "D", "d"];
 /* Six time bands, in seconds. A band rather than a time because a distribution
    of exact times is a fingerprint and a histogram of bands is not. */
 const BANDS = [30, 60, 120, 240, 480];

@@ -23,7 +23,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&family=Inter:wght@400;500;600&display=swap">
-<link rel="stylesheet" href="../../assets/css/style.css?v=16">
+<link rel="stylesheet" href="../../assets/css/style.css?v=17">
 <link rel="stylesheet" href="../../assets/css/doc.css">
 
 <!-- Picks the language before the first paint, so the other one never flashes.
@@ -280,8 +280,7 @@
           <li>how many attempts it took, or that it was not solved;</li>
           <li>how many seconds it took;</li>
           <li>the day number on which you first opened Loom;</li>
-          <li>which of the day&rsquo;s looms it was or, for the daily climb, how far the climb went
-              (the level it reached).</li>
+          <li>whether it was the day&rsquo;s puzzle or the gentler puzzle given in your first week (older versions of Loom sent which of the day&rsquo;s looms it was, or how far the daily climb went).</li>
         </ul>
         <p>
           The server keeps only running totals per day &mdash; how many people solved that cloth in
@@ -293,9 +292,10 @@
         </p>
         <p>
           So that a lost signal and a later retry cannot count the same phone twice, the app makes
-          up one random number, keeps it on your phone and never shows it; what reaches the server
-          is a one-way hash of that number mixed with the day, which is deleted after a week and
-          cannot be tied back to you or linked from one day to another. This feature needs the
+          up one random number, keeps it on your phone and never shows it. The server never stores
+          that number: the moment it arrives, the server turns it into a one-way hash mixed with the
+          day and keeps only the hash, which is deleted after a week and cannot be tied back to you
+          or linked from one day to another. This feature needs the
           network: with no connection nothing is sent, no comparison is shown, and the rest of the
           end screen &mdash; your result, your streak, your quilt &mdash; works exactly as it always
           does. Like any web request, our host (Cloudflare) sees your IP address to answer it; we do

@@ -18,6 +18,7 @@
  *   reefseek       ~/voltix_studios/ReefSeek/docs/ANALYTICS.md
  *   matsurilights  ~/voltix_studios/MatsuriLights/docs/ANALYTICS.md
  *   lostsocks      ~/voltix_studios/LostSocks/docs/ANALYTICS.md
+ *   bigstomp       ~/voltix_studios/BigStomp/docs/ANALYTICS.md
  * The install source (utm_*) is not a user property here: it arrives once, in
  * the batch's `src`, and is kept on the install.
  */
@@ -53,6 +54,9 @@ const LOOM_EVENTS = [
   // the reminder's funnel and delivery (Loom's GDD 8.3 and 8.4, 16 November 2026): what
   // Android answered, and what the reminder did since the last open
   "reminder_permission", "reminder_report",
+  // Loom 2.1 (8 December 2026): the weekly goal on the daily puzzle. The Quilt's quilt_opened and
+  // quilt_shared and the day's players_shown are 1.x names above, sent again from 2.1.
+  "weekly_goal",
 ];
 
 // AshenRise (codename sombra): ~/voltix_studios/Sombra/docs/ANALYTICS.md §3
@@ -61,6 +65,8 @@ const SOMBRA_EVENTS = [
   "daily_task",
   // Rating, share and reminders (S-022 to S-025, 24 November 2026).
   "review_asked", "rate_opened", "feedback_opened", "share", "notify_asked", "notify_answer", "reminder_planned", "notif_open",
+  // The weekly Shadow Hunt and the Redeemed codex (versionCode 16, 8 December 2026).
+  "hunt_started", "hunt_won", "codex_page",
   "app_open", "app_hidden", "js_error", "consent_status", "save_issue", "settings_changed",
   "install_source", "tutorial_begin", "tutorial_step", "tutorial_complete", "first_session_step",
   "level_start", "level_end", "player_died", "boss_fight", "special_used",
@@ -94,6 +100,8 @@ const POCKETFOUNDRY_EVENTS = [
   "rewarded_ad_offered", "rewarded_ad_started", "rewarded_ad_completed", "interstitial_shown", "ad_paid",
   // the reminders and Firebase's messages (PocketFoundry PF-019, 30 October 2026)
   "notify_asked", "notify_answer", "notif_open",
+  // the Production chart after today's Daily Order (D-100, 8 December 2026): belts, players, smaller_pct
+  "chart_shown",
   // a streak mended with no advert, while no rewarded video can be shown (PF-036 amended,
   // R-73, 16 November 2026); its one parameter, source, is an event parameter, not a property
   "streak_mended",
@@ -207,6 +215,31 @@ const LOSTSOCKS_PROPS = [
   "app_version", "version_code", "days_played", "level", "buttons", "no_ads", "payer", "lang", "reminders",
 ];
 
+// Big Stomp: ~/voltix_studios/BigStomp/docs/ANALYTICS.md and every A.ev() call in the game's index.html,
+// with the analytics module's own events (app_open, first_open, app_hidden, js_error, install_source).
+// Registered 25 November 2026, before its first build reaches anyone. level_end carries success and left
+// as Reef & Seek's does, so districts won and retreats count the same way.
+const BS_EVENTS = [
+  "app_open", "first_open", "app_hidden", "js_error", "install_source", "consent_status",
+  "first_session_step", "lesson_start", "lesson_skip", "lesson_done", "level_start", "level_end",
+  "earn", "spend", "setting", "share", "reset",
+  "shop_open", "offer_shown", "offer_dismissed", "purchase_started", "purchase", "purchase_failed",
+  "rewarded_ad_started", "rewarded_ad_completed", "ad_paid",
+  "notify_asked", "notify_answer", "notif_open", "reminder_planned",
+  "review_asked", "rate_opened", "feedback_opened",
+  // the game's own events (his GDD's table)
+  "district_start", "boss_result", "retreat", "upgrade_buy", "level_up", "mutation_pick",
+  "offline_return", "login_claim",
+  // the Daily Chest (docs/ANALYTICS.md); registered ahead of the page sending it
+  "daily_done",
+];
+
+// The user properties the page's userProps() sends, and the module's own three.
+const BS_PROPS = [
+  "app_version", "version_code", "days_played", "max_district", "level", "rewarded_total", "gems",
+  "species", "learnt", "no_ads", "reminders", "lang",
+];
+
 export const GAMES = {
   loom: {
     pkg: "com.voltixstudios.loom",
@@ -262,5 +295,13 @@ export const GAMES = {
     props: new Set(LOSTSOCKS_PROPS),
     licence:
       "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEArXDsjSSA6E9Z6TknD5D4Jl+JipZ5L42kkQpyzR5ZYfEqZVva234VaViIX0mGXB82bL1/9YHZHUYE9JQHP5OI4NQ1UN/5knMEdPHT/CSuc2HU5IH3qAwlbImyp3fTNoJ6AJ4keFT5EhuMlTB78+SqvtYAw+OTFhoIcS9bws4Uli3AFavHmt4RevOpxDjlWk5ncyKK5AaYsBTDU9QdS34YBTb9cEYfzfmibmv2p0PuNPogVCoqjUk89Pqu7080R7lXV63LOagVVJM/sBGal3mGJPcNxTD+dXVg/xYhwCF9+MWCFMpWSIaphSOBNMInoddBYgioruNfrEpfHfqujtMkmwIDAQAB",
+  },
+  // Big Stomp has no Play licence key yet (no PLAY_LICENCE_KEY in its repository): its purchases are
+  // stored, never verified, until the key is added here. The package is proposed (BS), not yet in Play Console.
+  bigstomp: {
+    pkg: "com.voltixstudios.bigstomp",
+    events: new Set(BS_EVENTS),
+    props: new Set(BS_PROPS),
+    licence: null,
   },
 };

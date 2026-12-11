@@ -341,3 +341,11 @@ export const GAMES = {
     licence: null,
   },
 };
+
+/* The games Voltix Analytics shows: the titles live in production, in the dashboard's order.
+ * Sr. Orra, 11 December 2026: "VA should not show Big Stomp neither Lost Socks, only production
+ * games". The collector still accepts every game in GAMES, so a title in development or closed
+ * testing keeps its data; the pages and the API answer only for these. A title joins this list
+ * the day it joins workers/va-nightly/production.json, and functions/va/test.sh fails while the
+ * two disagree. */
+export const SHOWN = ["loom", "sombra", "pocketfoundry", "papersquadron", "coreward", "reefseek", "matsurilights"];

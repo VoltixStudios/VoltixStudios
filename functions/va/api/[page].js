@@ -7,7 +7,7 @@
  * few days. Every number is added up inside D1, so this stays within the free
  * plan's few milliseconds of CPU however many players there are.
  *
- *   ?game=loom       a key of GAMES
+ *   ?game=loom       one of SHOWN (games.js); any other answers for Loom
  *   &range=30        7, 30 or 90 days, ending today
  *   &build=release   release, debug or all
  *   &mine=1          with Sr. Orra's own phones among the players (the
@@ -23,7 +23,7 @@
  * come back exact, so totals still add up.
  */
 
-import { GAMES } from "../../_va/games.js";
+import { SHOWN } from "../../_va/games.js";
 import { vaDay, DAY0 } from "../../_va/lib.js";
 import { CAMPAIGNS } from "../../_va/campaigns.js";
 
@@ -40,7 +40,7 @@ const json = (body, status = 200) =>
 
 function ctx(url, env) {
   const p = url.searchParams;
-  const game = Object.prototype.hasOwnProperty.call(GAMES, p.get("game")) ? p.get("game") : "loom";
+  const game = SHOWN.includes(p.get("game")) ? p.get("game") : "loom";
   const build = BUILDS.includes(p.get("build")) ? p.get("build") : "release";
   /* A custom range: from and to as day numbers (days since 1 January 2026), inside
      what can exist (day 0 to today) and at most 400 days long. Anything else falls
@@ -386,7 +386,7 @@ const PAGES = {
              SUM(EXISTS (SELECT 1 FROM du x WHERE x.game = coh.game AND x.install = coh.install AND x.day = coh.fd + 1)) AS r
       FROM coh GROUP BY game`);
 
-    const games = Object.keys(GAMES).map((g) => {
+    const games = SHOWN.map((g) => {
       const l = live.find((r) => r.game === g) || {};
       const f = fresh.filter((r) => r.game === g);
       const k = camp.find((x) => x.games.includes(g));

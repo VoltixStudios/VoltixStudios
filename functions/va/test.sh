@@ -414,7 +414,9 @@ post /collect "{\"v\":1,\"g\":\"papersquadron\",\"i\":\"$RID\",\"p\":\"app\",\"d
 sqlw "UPDATE va_install SET country = 'SA' WHERE install IN ('$TID', '$RID')"   # a campaign country; the dev server has none
 TJ=$(curl -s -H "Cookie: $FRESH" "$U/va/api/today")
 tj () { echo "$TJ" | python3 -c "import json,sys; d=json.load(sys.stdin); g={x['game']:x for x in d['games']}; print($1)"; }
-is "Today answers for every game"                           "$(tj "','.join(sorted(g))")" "bigstomp,coreward,loom,lostsocks,matsurilights,papersquadron,pocketfoundry,reefseek,sombra"
+is "Today answers for every production game, and no other"  "$(tj "','.join(sorted(g))")" "coreward,loom,matsurilights,papersquadron,pocketfoundry,reefseek,sombra"
+is "the games shown are the ones in production.json"        "$(cd "$SITE" && node -e 'import("./functions/_va/games.js").then(m => console.log(m.SHOWN.slice().sort().join(",")))')" "$(python3 -c "import json; print(','.join(sorted(k for k in json.load(open('$SITE/workers/va-nightly/production.json')) if not k.startswith('_'))))")"
+is "a game not in production is not shown: Lost Socks answers as Loom" "$(curl -s -H "Cookie: $FRESH" "$U/va/api/today?game=lostsocks" | python3 -c "import json,sys; print(json.load(sys.stdin).get('game'))")" "loom"
 is "a campaign-country player counts, Google's test phone does not" "$(tj "g['papersquadron']['newCampaign']")" "1"
 is "a game outside the campaign has no campaign count"      "$(tj "g['pocketfoundry']['newCampaign']")" "None"
 is "the adverts paid today are added up, in their currency" "$(tj "g['papersquadron']['ads']")" "[{'currency': 'USD', 'value': 0.0025}]"

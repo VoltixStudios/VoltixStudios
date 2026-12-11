@@ -64,6 +64,12 @@ CREATE TABLE IF NOT EXISTS va_install (
   tag          TEXT,                      -- a name given by hand to a phone that is known but
                                           -- still a player ('friend'); it changes no figure,
                                           -- and Health lists it under Known phones
+  mark         TEXT,                      -- why the nightly rule set tester = 1 itself
+                                          -- (11 December 2026): 'closed-test', a closed
+                                          -- tester (workers/va-nightly/production.json), or
+                                          -- 'no-device', an install that sent neither a
+                                          -- version code nor a phone model. Worked out
+                                          -- again every run; never set by hand
   PRIMARY KEY (game, install)
 );
 -- A database made before 30 October 2026 lacks `tester`; add it once with:
@@ -71,6 +77,8 @@ CREATE TABLE IF NOT EXISTS va_install (
 -- One made before 6 November 2026 lacks `own`; add it once, before deploying the code that reads it:
 --   ALTER TABLE va_install ADD COLUMN own INTEGER;
 --   ALTER TABLE va_install ADD COLUMN tag TEXT;
+-- One made before 11 December 2026 lacks `mark`; add it once, before deploying the nightly that writes it:
+--   ALTER TABLE va_install ADD COLUMN mark TEXT;
 
 -- Google Ads, one row per day and campaign, as the Google Ads script in the
 -- advertising account posts it every hour (functions/collect/ads.js,

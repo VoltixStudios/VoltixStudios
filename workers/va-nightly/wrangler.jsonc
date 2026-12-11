@@ -1,4 +1,4 @@
-// Voltix Analytics — the summaries. A Worker with no schedule and no
+// Voltix Analytics — the summaries. A Worker with a weekly schedule and no
 // address: workers_dev is off and there is no route, so nothing can call it.
 //
 //   npx wrangler deploy            from this folder, once the database exists
@@ -12,10 +12,12 @@
   "compatibility_date": "2026-09-01",
   "workers_dev": false,
   "preview_urls": false,
-  // No schedule (Sr. Orra, 18 November 2026): the summaries are rebuilt only when the
-  // dashboard's Refresh now button asks. Until then they ran at 08:00 and 22:00 in Spain
-  // ("0 7 * * *" and "0 21 * * *" in winter). An empty list removes the triggers on deploy.
-  "triggers": { "crons": [] },
+  // Once a week (Sr. Orra, 11 December 2026): Monday at 00:05 UTC, before the weekly
+  // retention review (voltix_company ops/retention-review.sh, 03:00 in Spain), so the
+  // dashboard, the Excel export and the robot and own-phone marks are fresh for it.
+  // Otherwise the summaries are rebuilt only when the dashboard's Refresh now button
+  // asks, as since 18 November 2026; before that they ran at 08:00 and 22:00 in Spain.
+  "triggers": { "crons": ["5 0 * * 1"] },
   "d1_databases": [
     { "binding": "VA", "database_name": "va", "database_id": "911df83d-68ab-45f0-b5d2-6f0d92a55592" }
   ]

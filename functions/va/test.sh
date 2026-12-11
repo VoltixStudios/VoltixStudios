@@ -20,6 +20,7 @@ cp -r "$SITE/va" "$WORK/"
 cp "$SITE/tools/va-secrets.mjs" "$WORK/tools/"
 mkdir -p "$WORK/workers/va-nightly/src"
 cp "$SITE/workers/va-nightly/src/index.js" "$WORK/workers/va-nightly/src/"   # the Refresh now button runs the same summary
+cp "$SITE/workers/va-nightly/production.json" "$WORK/workers/va-nightly/"   # which titles are in production (closed testers)
 echo "ok" > "$WORK/index.html"
 cat > "$WORK/wrangler.jsonc" <<'JSON'
 {
@@ -228,10 +229,10 @@ is "a custom range ending in the future falls back"         "$(curl -s -H "Cooki
 TD=$(( ($(date -u +%s) - $(date -u -d 2026-01-01 +%s)) / 86400 ))
 SAME=12121212-3434-5656-7878-909090909090
 post /collect "{\"v\":1,\"g\":\"pocketfoundry\",\"i\":\"$SAME\",\"p\":\"web\",\"e\":[{\"n\":\"app_open\",\"t\":$NOW,\"s\":\"1\",\"d\":$TD,\"x\":{\"build\":\"lab\",\"cause\":\"notification\"}},{\"n\":\"notify_answer\",\"t\":$NOW,\"s\":\"1\",\"d\":$TD,\"x\":{\"build\":\"lab\",\"state\":\"on\"}}]}" >/dev/null
-post /collect "{\"v\":1,\"g\":\"loom\",\"i\":\"$SAME\",\"p\":\"app\",\"e\":[{\"n\":\"app_open\",\"t\":$NOW,\"s\":\"2\",\"d\":$TD,\"x\":{\"build\":\"release\",\"cause\":\"launcher\"}}]}" >/dev/null
+post /collect "{\"v\":1,\"g\":\"loom\",\"i\":\"$SAME\",\"p\":\"app\",\"vc\":45,\"e\":[{\"n\":\"app_open\",\"t\":$NOW,\"s\":\"2\",\"d\":$TD,\"x\":{\"build\":\"release\",\"cause\":\"launcher\"}}]}" >/dev/null
 # Loom's ladder (its GDD 19.2): rungs 1 and 2 solved, rung 3 lost, the climb ended at level 2.
 rung () { echo "{\"n\":\"day_result\",\"t\":$NOW,\"s\":\"2\",\"d\":$TD,\"x\":{\"build\":\"release\",\"day_number\":$TD,\"loom\":\"r$1\",\"level\":$1,\"result\":\"$2\",\"tries\":$3}}"; }
-LAD="{\"v\":1,\"g\":\"loom\",\"i\":\"$SAME\",\"p\":\"app\",\"e\":[$(rung 1 solved 1),$(rung 2 solved 2),$(rung 3 failed 4),
+LAD="{\"v\":1,\"g\":\"loom\",\"i\":\"$SAME\",\"p\":\"app\",\"vc\":45,\"e\":[$(rung 1 solved 1),$(rung 2 solved 2),$(rung 3 failed 4),
  {\"n\":\"climb_ended\",\"t\":$NOW,\"s\":\"2\",\"d\":$TD,\"x\":{\"build\":\"release\",\"day_number\":$TD,\"level_reached\":2,\"ended_on\":3},\"u\":{\"best_level\":2,\"live_weave\":0}},
  {\"n\":\"rung_started\",\"t\":$NOW,\"s\":\"2\",\"d\":$TD,\"x\":{\"build\":\"release\",\"level\":3}},
  {\"n\":\"shop_opened\",\"t\":$NOW,\"s\":\"2\",\"d\":$TD,\"x\":{\"build\":\"release\",\"payer\":0}},
@@ -239,7 +240,7 @@ LAD="{\"v\":1,\"g\":\"loom\",\"i\":\"$SAME\",\"p\":\"app\",\"e\":[$(rung 1 solve
 is "Loom's ladder events are kept, not refused"             "$(post /collect "$LAD")" '{"ok":true,"kept":7,"refused":0,"purchases":0}'
 # Paper Squadron: a world won, its boss, stars in, a health pack, one trip to the store.
 PSQ=34343434-5656-7878-9090-121212121212
-post /collect "{\"v\":1,\"g\":\"papersquadron\",\"i\":\"$PSQ\",\"p\":\"app\",\"e\":[
+post /collect "{\"v\":1,\"g\":\"papersquadron\",\"i\":\"$PSQ\",\"p\":\"app\",\"vc\":50,\"e\":[
   {\"n\":\"app_open\",\"t\":$NOW,\"s\":\"a1\",\"d\":$TD,\"x\":{\"build\":\"release\",\"cause\":\"launcher\"}},
   {\"n\":\"boss_defeated\",\"t\":$NOW,\"s\":\"a1\",\"d\":$TD,\"x\":{\"build\":\"release\",\"world_index\":1}},
   {\"n\":\"earn_virtual_currency\",\"t\":$NOW,\"s\":\"a1\",\"d\":$TD,\"x\":{\"build\":\"release\",\"virtual_currency_name\":\"stars\",\"value\":3}},
@@ -250,7 +251,7 @@ post /collect "{\"v\":1,\"g\":\"papersquadron\",\"i\":\"$PSQ\",\"p\":\"app\",\"e
 # an offer card shown and a purchase started and declined.
 ASH=56565656-7878-9090-1212-343434343434
 ae () { echo "{\"n\":\"$1\",\"t\":$NOW,\"s\":\"h1\",\"d\":$TD,\"x\":{\"build\":\"release\"$2},\"u\":{\"furthest_level\":12,\"main_hero\":\"warden\",\"streak\":2}}"; }
-is "AshenRise's play is kept, its streak among the properties" "$(post /collect "{\"v\":1,\"g\":\"sombra\",\"i\":\"$ASH\",\"p\":\"app\",\"e\":[
+is "AshenRise's play is kept, its streak among the properties" "$(post /collect "{\"v\":1,\"g\":\"sombra\",\"i\":\"$ASH\",\"p\":\"app\",\"vc\":50,\"e\":[
   $(ae app_open ',"cause":"launcher"'),
   $(ae level_start ',"level_name":"1-2","world":1,"hero":"warden","auto":0'),
   $(ae player_died ',"level_name":"1-2","killer":"goblin"'),
@@ -262,7 +263,7 @@ is "AshenRise's play is kept, its streak among the properties" "$(post /collect 
   $(ae purchase_started ',"item_id":"sombra_gems_100"'),
   $(ae purchase_failed ',"item_id":"sombra_gems_100","state":"declined"')]}")" '{"ok":true,"kept":10,"refused":0,"purchases":0}'
 # Loom sends a completed purchase twice, as purchase_completed with its placement and as GA4's `purchase`.
-post /collect "{\"v\":1,\"g\":\"loom\",\"i\":\"$SAME\",\"p\":\"app\",\"e\":[
+post /collect "{\"v\":1,\"g\":\"loom\",\"i\":\"$SAME\",\"p\":\"app\",\"vc\":45,\"e\":[
   {\"n\":\"purchase_completed\",\"t\":$NOW,\"s\":\"2\",\"d\":$TD,\"x\":{\"build\":\"release\",\"placement\":\"hint\",\"item_id\":\"loom_hints_10\"}},
   {\"n\":\"purchase\",\"t\":$NOW,\"s\":\"2\",\"d\":$TD,\"x\":{\"build\":\"release\",\"item_id\":\"loom_hints_10\",\"value\":0.99}}]}" >/dev/null
 # Loom 2.0 (versionCode 48): the journey. Level 1 solved, level 2 a life lost, level 3 left after a
@@ -282,11 +283,11 @@ post /collect "{\"v\":1,\"g\":\"loom\",\"i\":\"$J1\",\"p\":\"app\",\"vc\":47,\"e
 # Pocket Foundry names a completed purchase `purchase`; Paper Squadron's older builds send a failure
 # without a state, and a cancellation as iap_cancelled.
 PFI=89898989-0101-2323-4545-676767676767
-post /collect "{\"v\":1,\"g\":\"pocketfoundry\",\"i\":\"$PFI\",\"p\":\"app\",\"e\":[
+post /collect "{\"v\":1,\"g\":\"pocketfoundry\",\"i\":\"$PFI\",\"p\":\"app\",\"vc\":50,\"e\":[
   {\"n\":\"offer_shown\",\"t\":$NOW,\"s\":\"f1\",\"d\":$TD,\"x\":{\"build\":\"release\",\"offer\":\"starter\"}},
   {\"n\":\"purchase_started\",\"t\":$NOW,\"s\":\"f1\",\"d\":$TD,\"x\":{\"build\":\"release\",\"item_id\":\"pf_starter\",\"sku\":\"pf_starter\"}},
   {\"n\":\"purchase\",\"t\":$NOW,\"s\":\"f1\",\"d\":$TD,\"x\":{\"build\":\"release\",\"item_id\":\"pf_starter\",\"value\":2.99}}]}" >/dev/null
-post /collect "{\"v\":1,\"g\":\"papersquadron\",\"i\":\"$PSQ\",\"p\":\"app\",\"e\":[
+post /collect "{\"v\":1,\"g\":\"papersquadron\",\"i\":\"$PSQ\",\"p\":\"app\",\"vc\":50,\"e\":[
   {\"n\":\"purchase_failed\",\"t\":$NOW,\"s\":\"a1\",\"d\":$TD,\"x\":{\"build\":\"release\",\"item_id\":\"paper_pack\",\"reason\":\"PaymentDeclined\"}},
   {\"n\":\"iap_cancelled\",\"t\":$NOW,\"s\":\"a1\",\"d\":$TD,\"x\":{\"build\":\"release\",\"item_id\":\"paper_pack\"}}]}" >/dev/null
 is "Refresh now without a login is refused"                 "$(curl -s -o /dev/null -w '%{http_code}' -X POST "$U/va/api/refresh")" "401"
@@ -398,7 +399,7 @@ is "no more than five phones"                               "$(jcode /va/device/
 
 echo "Today, every game at once"
 TID=56565656-7878-9090-1212-343434343434; RID=56565656-7878-9090-1212-000000000000
-post /collect "{\"v\":1,\"g\":\"papersquadron\",\"i\":\"$TID\",\"p\":\"app\",\"e\":[{\"n\":\"app_open\",\"t\":$NOW,\"s\":\"t1\",\"q\":1,\"d\":$TD,\"x\":{\"build\":\"release\",\"cause\":\"launcher\"}},{\"n\":\"ad_paid\",\"t\":$NOW,\"s\":\"t1\",\"q\":2,\"d\":$TD,\"x\":{\"build\":\"release\",\"value\":0.0025,\"currency\":\"USD\"}}]}" >/dev/null
+post /collect "{\"v\":1,\"g\":\"papersquadron\",\"i\":\"$TID\",\"p\":\"app\",\"vc\":50,\"e\":[{\"n\":\"app_open\",\"t\":$NOW,\"s\":\"t1\",\"q\":1,\"d\":$TD,\"x\":{\"build\":\"release\",\"cause\":\"launcher\"}},{\"n\":\"ad_paid\",\"t\":$NOW,\"s\":\"t1\",\"q\":2,\"d\":$TD,\"x\":{\"build\":\"release\",\"value\":0.0025,\"currency\":\"USD\"}}]}" >/dev/null
 post /collect "{\"v\":1,\"g\":\"papersquadron\",\"i\":\"$RID\",\"p\":\"app\",\"dev\":{\"model\":\"Google sdk_gphone64_arm64\"},\"e\":[{\"n\":\"app_open\",\"t\":$NOW,\"s\":\"r1\",\"q\":1,\"d\":$TD,\"x\":{\"build\":\"release\"}}]}" >/dev/null
 sqlw "UPDATE va_install SET country = 'SA' WHERE install IN ('$TID', '$RID')"   # a campaign country; the dev server has none
 TJ=$(curl -s -H "Cookie: $FRESH" "$U/va/api/today")
@@ -412,7 +413,7 @@ is "with Paper Squadron's campaign player counted"          "$(tj "[x for x in d
 
 echo "Sr. Orra's own phones: out of Players unless My phones is on"
 MID=78787878-9090-1212-3434-565656565656
-post /collect "{\"v\":1,\"g\":\"loom\",\"i\":\"$MID\",\"p\":\"app\",\"e\":[$(rung 1 solved 1),
+post /collect "{\"v\":1,\"g\":\"loom\",\"i\":\"$MID\",\"p\":\"app\",\"vc\":45,\"e\":[$(rung 1 solved 1),
   {\"n\":\"shop_opened\",\"t\":$NOW,\"s\":\"2\",\"d\":$TD,\"x\":{\"build\":\"release\",\"payer\":0}}]}" >/dev/null
 sqlw "UPDATE va_install SET country = 'ES', dev_model = 'samsung SM-G998B' WHERE install = '$MID'"   # his S21; the dev server has no country
 sqlw "DELETE FROM va_meta WHERE k = 'nightly_last'"                                                 # so Refresh now may run again at once

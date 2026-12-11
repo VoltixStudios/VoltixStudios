@@ -1,0 +1,20 @@
+{
+  "_about": [
+    "The day each title reached production on Google Play, and its first production version code.",
+    "Google makes every new title run a closed test of at least twelve testers for fourteen days first.",
+    "Those testers play because they have to, so they are never players: an app install of a title that",
+    "is not listed here, or that first played before 'from', or that started on a version code below",
+    "'min_vc', is marked a closed tester (va_install.tester = 1, tag 'closed-test') by the nightly",
+    "summary, and every page of Voltix Analytics then leaves it out, as it leaves out Google's robots.",
+    "Sr. Orra, 11 December 2026: 'always 12 or more closed testers are counted as production players,",
+    "and should not'. Add a title here the day its production release goes live, then deploy this",
+    "Worker (npx wrangler deploy, from this folder). The weekly retention review reads this file too",
+    "(voltix_company ops/va-retention.py)."
+  ],
+  "loom": { "from": "2026-10-30", "min_vc": 0, "note": "production since versionCode 29, uploaded 30 October 2026" },
+  "papersquadron": { "from": "2026-01-01", "min_vc": 0, "note": "in production before it joined Voltix Analytics on 3 November 2026" },
+  "pocketfoundry": { "from": "2026-11-24", "min_vc": 9, "note": "a production title from 24 November 2026 (company D-094)" },
+  "sombra": { "from": "2026-11-24", "min_vc": 13, "note": "AshenRise; versionCode 13 was its first production build" },
+  "matsurilights": { "from": "2026-12-09", "min_vc": 4, "note": "production bundle 4 uploaded 9 December 2026" },
+  "reefseek": { "from": "2026-12-09", "min_vc": 6, "note": "production bundle 6 uploaded 9 December 2026" }
+}

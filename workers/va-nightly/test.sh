@@ -15,6 +15,7 @@ trap 'rm -rf "$WORK"' EXIT
 
 mkdir -p "$WORK/src"
 cp "$HERE/src/index.js" "$WORK/src/"
+cp "$HERE/production.json" "$WORK/"
 cp "$SITE/functions/va/schema.sql" "$WORK/"
 cat > "$WORK/wrangler.jsonc" <<'JSON'
 {
@@ -210,6 +211,48 @@ is "the same phones again: an ordinary night"       "$(sql "SELECT json_extract(
 python3 -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute(sys.argv[2]); c.commit()' "$DB" "UPDATE va_install SET own = 0 WHERE install='$M'"
 fire
 is "unmarked by hand: rebuilt, a player again"      "$(sql "SELECT json_extract(v,'\$.from') FROM va_meta WHERE k='nightly_last'")|$(sql "SELECT build FROM va_daily_user WHERE install='$M' AND day=$T-10")" "$((T-90))|release"
+stop
+
+echo "Closed testers and installs with no phone (11 December 2026)"
+# production.json: Matsuri Lights from 9 December 2026, version code 4; Lost Socks not listed yet.
+python3 - "$DB" <<'PY'
+import json, sqlite3, sys, time
+DAY0 = 1767225600000
+T = (int(time.time() * 1000) - DAY0) // 86400000
+c = sqlite3.connect(sys.argv[1])
+def ms(d, h=10): return DAY0 + d * 86400000 + h * 3600000
+def put(game, iid, fd, vc, model, tag=None, tester=None):
+    c.execute("INSERT INTO va_install (game, install, platform, first_seen, first_day, last_seen, vc_first, dev_model, tag, tester) "
+              "VALUES (?, ?, 'app', ?, ?, ?, ?, ?, ?, ?)", (game, iid, ms(fd), fd, ms(T), vc, model, tag, tester))
+    e = {"n": "app_open", "t": ms(T), "s": str(T), "d": T, "x": {"cause": "launcher", "build": "release", "engagement_time_msec": 1}, "u": {}}
+    c.execute("INSERT INTO va_batch (game, install, platform, vc, day, received, country, n, refused, events) VALUES (?,?,'app',?,?,?,'US',1,0,?)",
+              (game, iid, vc, T, ms(T, 12), json.dumps([e])))
+put("matsurilights", "t1t1t1t1-0000-0000-0000-000000000015", T - 30, 2, "samsung SM-A546B")   # a closed tester
+put("matsurilights", "p1p1p1p1-0000-0000-0000-000000000016", T, 4, "samsung SM-A546B")        # a player
+put("lostsocks", "l1l1l1l1-0000-0000-0000-000000000017", T, 1, "samsung SM-A546B")            # a title still in closed testing
+put("lostsocks", "z1z1z1z1-0000-0000-0000-000000000018", T, 1, "samsung SM-A546B", tester=0)  # kept a player by hand
+put("loom", "n1n1n1n1-0000-0000-0000-000000000019", T, None, None)                             # no version code, no phone
+put("loom", "f1f1f1f1-0000-0000-0000-000000000020", T, None, None, tag="friend")               # a tag given by hand
+c.commit()
+PY
+mark () { sql "SELECT COALESCE(tester, 0) || COALESCE(mark, '') FROM va_install WHERE install LIKE '$1%'"; }
+start ""
+fire
+is "a closed tester of a production title is marked"  "$(mark t1t1)" "1closed-test"
+is "its days count as a test, not a player's"         "$(sql "SELECT build FROM va_daily_user WHERE install LIKE 't1t1%'")" "debug"
+is "a production player stays a player"               "$(mark p1p1)|$(sql "SELECT build FROM va_daily_user WHERE install LIKE 'p1p1%'")" "0|release"
+is "a title not yet in production: all testers"      "$(mark l1l1)" "1closed-test"
+is "tester = 0 given by hand is left alone"           "$(mark z1z1)" "0"
+is "no version code and no phone: not a phone"        "$(mark n1n1)" "1no-device"
+is "a tag given by hand is left alone"                "$(mark f1f1)|$(sql "SELECT tag FROM va_install WHERE install LIKE 'f1f1%'")" "0|friend"
+# (start's own readiness check already ran the summary once; the marks above are its work.)
+python3 -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute(sys.argv[2]); c.commit()' "$DB" "UPDATE va_install SET dev_model = 'samsung SM-A546B', first_day = $((T-20)) WHERE install LIKE 'n1n1%'"
+fire
+is "the phone reports itself: a player again"         "$(mark n1n1)|$(sql "SELECT build FROM va_daily_user WHERE install LIKE 'n1n1%'")" "0|release"
+is "a changed mark goes back at most CATCH_UP days"   "$(sql "SELECT json_extract(v,'\$.from') || ':' || json_extract(v,'\$.marks_changed') FROM va_meta WHERE k='nightly_last'")" "$((T-14)):1"
+python3 -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute(sys.argv[2]); c.commit()' "$DB" "UPDATE va_meta SET v = json_set(v, '\$.today', $((T-10))) WHERE k='nightly_last'"
+fire
+is "a week without a run is caught up"                "$(sql "SELECT json_extract(v,'\$.from') FROM va_meta WHERE k='nightly_last'")" "$((T-13))"
 stop
 
 echo

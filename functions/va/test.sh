@@ -47,6 +47,7 @@ LIC=$(openssl rsa -in lic.pem -pubout -outform DER 2>/dev/null | base64 -w0)
   echo "VA_COOKIE_KEY=\"$CKEY\""
   echo "VA_LICENCE_LOOM=\"$LIC\""
   echo "VA_LICENCE_PAPERSQUADRON=\"$LIC\""
+  echo "VA_LICENCE_COREWARD=\"$LIC\""
   echo "VA_ADS_KEY=\"test-ads-key-0123456789\""
 } > .dev.vars
 
@@ -154,6 +155,12 @@ is "Big Stomp's events are accepted, an unknown one refused" "$(post /collect "{
 is "Big Stomp's user properties are kept, an unknown one dropped" "$(post /collect "{\"v\":1,\"g\":\"bigstomp\",\"i\":\"bsprops-0123456789ab\",\"p\":\"app\",\"e\":[{\"n\":\"app_open\",\"u\":{\"max_district\":4,\"gems\":120,\"species\":\"grumbo\",\"best\":9}}]}" >/dev/null; sql "SELECT json_extract(e.value, '\$.u') FROM va_batch b, json_each(b.events) e WHERE b.install = 'bsprops-0123456789ab'")" '{"max_district":4,"gems":120,"species":"grumbo"}'
 is "Paper Squadron's install source is accepted"             "$(post /collect '{"v":1,"g":"papersquadron","i":"psqsrc-0123456789ab","p":"app","vc":50,"src":{"source":"google-ads","medium":"cpc","campaign":""},"e":[{"n":"install_source","x":{"build":"release","utm_source":"google-ads","utm_medium":"cpc","ref_keys":"gbraid,gclid"}}]}')" '{"ok":true,"kept":1,"refused":0,"purchases":0}'
 is "and kept on the install, an advert's as google-ads / cpc" "$(sql "SELECT src_source, src_medium FROM va_install WHERE install = 'psqsrc-0123456789ab'")" "google-ads|cpc"
+# CoreWard (registered 11 December 2026): Unity, like Paper Squadron; its tiers arrive as level_end and its
+# tutorial cards as first_session_step, and ad_impression stays refused (ad_paid carries the impression).
+is "CoreWard's events are accepted, its tiers and adverts under VA's names" "$(post /collect "{\"v\":1,\"g\":\"coreward\",\"i\":\"$OTHER\",\"p\":\"app\",\"e\":[{\"n\":\"level_end\",\"x\":{\"build\":\"debug\",\"level_name\":\"tier_3\",\"success\":true,\"left\":false}},{\"n\":\"first_session_step\",\"x\":{\"step\":\"card_3\"}},{\"n\":\"rewarded_ad_completed\",\"x\":{\"placement\":\"DoubleRunRewards\"}},{\"n\":\"interstitial_shown\",\"x\":{\"placement\":\"SessionBreak\"}},{\"n\":\"run_end\",\"x\":{\"mode\":\"deep_dive\",\"engagement_time_msec\":61000}},{\"n\":\"ad_impression\"}]}")" '{"ok":true,"kept":5,"refused":1,"purchases":0}'
+is "CoreWard's install source from a Google Ads click is accepted" "$(post /collect '{"v":1,"g":"coreward","i":"cwsrc-0123456789ab","p":"app","vc":36,"src":{"source":"google-ads","medium":"cpc","campaign":"CW-TEST"},"e":[{"n":"install_source","x":{"build":"release","utm_source":"google-ads","utm_medium":"cpc","utm_campaign":"CW-TEST","ref_keys":"gclid,utm_campaign"}}]}')" '{"ok":true,"kept":1,"refused":0,"purchases":0}'
+is "and kept on the install as google-ads / cpc"              "$(sql "SELECT src_source, src_medium, src_campaign FROM va_install WHERE install = 'cwsrc-0123456789ab'")" "google-ads|cpc|CW-TEST"
+is "CoreWard's user properties are kept, an unknown one dropped" "$(post /collect "{\"v\":1,\"g\":\"coreward\",\"i\":\"cwprops-0123456789ab\",\"p\":\"app\",\"e\":[{\"n\":\"app_open\",\"u\":{\"highest_tier\":\"7\",\"streak\":\"3\",\"payer\":\"0\",\"best_wave\":\"9\"}}]}" >/dev/null; sql "SELECT json_extract(e.value, '\$.u') FROM va_batch b, json_each(b.events) e WHERE b.install = 'cwprops-0123456789ab'")" '{"highest_tier":"7","streak":"3","payer":"0"}'
 is "ad_impression, which GA4 reserves, is not a Loom event"  "$(post /collect "{\"v\":1,\"g\":\"loom\",\"i\":\"$OTHER\",\"p\":\"app\",\"e\":[{\"n\":\"ad_impression\"},{\"n\":\"ad_paid\"}]}")" '{"ok":true,"kept":1,"refused":1,"purchases":0}'
 is "a purchase not signed with AshenRise's key is never verified" "$(post /collect "{\"v\":1,\"g\":\"sombra\",\"i\":\"$OTHER\",\"p\":\"app\",\"e\":[],\"pur\":[{\"data\":$(pj '{"orderId":"GPA.0000-1111-2222-33333","packageName":"com.voltixstudios.ashenrise","productId":"sombra_gems_100","purchaseToken":"t9"}'),\"sig\":\"AAAA\",\"price_micros\":990000,\"currency\":\"EUR\"}]}" >/dev/null; sql "SELECT verified FROM va_purchase WHERE id = 'GPA.0000-1111-2222-33333'")" "0"
 
@@ -178,6 +185,9 @@ is "the same order sent twice is one row"                   "$(sql "SELECT COUNT
 P4='{"orderId":"GPA.3333-4444-5555-66666","packageName":"com.voltixstudios.papersquadron","productId":"paper_pack","purchaseTime":'$NOW',"purchaseToken":"tok4"}'
 post /collect "{\"v\":1,\"g\":\"papersquadron\",\"i\":\"$OTHER\",\"p\":\"app\",\"e\":[{\"n\":\"purchase_completed\"}],\"pur\":[{\"data\":$(pj "$P4"),\"sig\":\"$(signed "$P4")\",\"price_micros\":1990000,\"currency\":\"EUR\"}]}" >/dev/null
 is "a Paper Squadron purchase Google signed is verified"    "$(sql "SELECT verified, sku FROM va_purchase WHERE id = 'GPA.3333-4444-5555-66666'")" "1|paper_pack"
+P5='{"orderId":"GPA.7777-8888-9999-00000","packageName":"com.voltixstudios.coreward","productId":"cores_small","purchaseTime":'$NOW',"purchaseToken":"tok5"}'
+post /collect "{\"v\":1,\"g\":\"coreward\",\"i\":\"$OTHER\",\"p\":\"app\",\"e\":[{\"n\":\"purchase\"}],\"pur\":[{\"data\":$(pj "$P5"),\"sig\":\"$(signed "$P5")\",\"price_micros\":990000,\"currency\":\"EUR\"}]}" >/dev/null
+is "a CoreWard purchase Google signed is verified"          "$(sql "SELECT verified, sku FROM va_purchase WHERE id = 'GPA.7777-8888-9999-00000'")" "1|cores_small"
 # Every game in Play Console has its key (Matsuri Lights' added 24 November 2026); a new title without one makes this fail.
 # Big Stomp (registered 25 November 2026) is not in Play Console yet and has no key: it is the one exception
 # named here, and the expected answer goes back to "all" when its PLAY_LICENCE_KEY is added to games.js.
@@ -404,7 +414,7 @@ post /collect "{\"v\":1,\"g\":\"papersquadron\",\"i\":\"$RID\",\"p\":\"app\",\"d
 sqlw "UPDATE va_install SET country = 'SA' WHERE install IN ('$TID', '$RID')"   # a campaign country; the dev server has none
 TJ=$(curl -s -H "Cookie: $FRESH" "$U/va/api/today")
 tj () { echo "$TJ" | python3 -c "import json,sys; d=json.load(sys.stdin); g={x['game']:x for x in d['games']}; print($1)"; }
-is "Today answers for every game"                           "$(tj "','.join(sorted(g))")" "bigstomp,loom,lostsocks,matsurilights,papersquadron,pocketfoundry,reefseek,sombra"
+is "Today answers for every game"                           "$(tj "','.join(sorted(g))")" "bigstomp,coreward,loom,lostsocks,matsurilights,papersquadron,pocketfoundry,reefseek,sombra"
 is "a campaign-country player counts, Google's test phone does not" "$(tj "g['papersquadron']['newCampaign']")" "1"
 is "a game outside the campaign has no campaign count"      "$(tj "g['pocketfoundry']['newCampaign']")" "None"
 is "the adverts paid today are added up, in their currency" "$(tj "g['papersquadron']['ads']")" "[{'currency': 'USD', 'value': 0.0025}]"

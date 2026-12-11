@@ -142,6 +142,7 @@
             <li><a href="#play">Google Play Games: sign-in, cloud save, leaderboards</a></li>
             <li><a href="#crash">Crash reports</a></li>
             <li><a href="#analytics">Gameplay statistics</a></li>
+            <li><a href="#voltix-analytics">Game statistics (Voltix Analytics)</a></li>
             <li><a href="#ads">Advertising</a></li>
             <li><a href="#consent">Your ad and statistics choice</a></li>
             <li><a href="#purchases">In-app purchases</a></li>
@@ -216,6 +217,24 @@
           off until you answer the consent form described below, and stays off entirely if you
           decline. Firebase Remote Config is also used to adjust in-game prices and settings
           without an app update.
+        </p>
+
+        <h2 id="voltix-analytics">Game statistics (Voltix Analytics)</h2>
+        <p>
+          If you agree to statistics, the game also sends the same in-app events to Voltix
+          Analytics, the studio's own statistics service, so that Voltix Studios can measure
+          retention, progress and revenue without depending on a third party's reports. If you
+          decline, nothing is sent and no identifier is created. Voltix Studios holds this data
+          itself; Cloudflare stores and processes it on the studio's behalf. What is sent: a random
+          installation id created by the game (not an advertising id, not a device id, not your
+          Google account), the in-app events with their numbers (for example which tier was played
+          and how it ended), the app version, coarse device information (phone model, Android
+          version, language and screen size), how the game was installed (for example from a
+          Google Ads advert), the country Cloudflare derives from the connection, and, for
+          purchases, Google Play's signed purchase record and price, so the purchase can be
+          verified. Your IP address is never stored. Raw events are kept for 90 days; daily totals
+          that hold no identifier are kept longer. To have this data deleted, see
+          <a href="#deletion">Data deletion</a>.
         </p>
 
         <h2 id="ads">Advertising (Google AdMob)</h2>
@@ -351,6 +370,7 @@
             <li><a href="#play-es">Google Play Games: sesión, copia en la nube y clasificaciones</a></li>
             <li><a href="#crash-es">Informes de fallos</a></li>
             <li><a href="#analytics-es">Estadísticas de juego</a></li>
+            <li><a href="#voltix-analytics-es">Estadísticas de juego (Voltix Analytics)</a></li>
             <li><a href="#ads-es">Publicidad</a></li>
             <li><a href="#consent-es">Tu decisión sobre anuncios y estadísticas</a></li>
             <li><a href="#purchases-es">Compras integradas</a></li>
@@ -429,6 +449,25 @@
           permanece desactivada hasta que respondas al formulario de consentimiento descrito
           abajo, y sigue desactivada por completo si lo rechazas. También se usa Firebase Remote
           Config para ajustar precios y parámetros del juego sin una actualización.
+        </p>
+
+        <h2 id="voltix-analytics-es">Estadísticas de juego (Voltix Analytics)</h2>
+        <p>
+          Si autorizas las estadísticas, el juego también envía esos mismos eventos a Voltix
+          Analytics, el servicio de estadísticas propio del estudio, para que Voltix Studios pueda
+          medir la retención, el progreso y los ingresos sin depender de los informes de un
+          tercero. Si lo rechazas, no se envía nada ni se crea ningún identificador. Voltix Studios
+          conserva estos datos por sí mismo; Cloudflare los almacena y procesa por cuenta del
+          estudio. Qué se envía: un identificador de instalación aleatorio creado por el juego (no
+          es un identificador de publicidad, ni del dispositivo, ni tu cuenta de Google), los
+          eventos del juego con sus números (por ejemplo, qué nivel se jugó y cómo terminó), la
+          versión de la aplicación, información general del dispositivo (modelo de teléfono,
+          versión de Android, idioma y tamaño de pantalla), cómo se instaló el juego (por ejemplo,
+          desde un anuncio de Google Ads), el país que Cloudflare deduce de la conexión y, en las
+          compras, el registro firmado de Google Play y su precio, para poder verificar la compra.
+          Tu dirección IP nunca se guarda. Los eventos sin procesar se conservan 90 días; los
+          totales diarios, que no contienen ningún identificador, se conservan más tiempo. Para
+          que se eliminen, consulta <a href="#deletion-es">Eliminación de datos</a>.
         </p>
 
         <h2 id="ads-es">Publicidad (Google AdMob)</h2>

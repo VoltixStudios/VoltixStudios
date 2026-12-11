@@ -233,6 +233,7 @@ put("lostsocks", "l1l1l1l1-0000-0000-0000-000000000017", T, 1, "samsung SM-A546B
 put("lostsocks", "z1z1z1z1-0000-0000-0000-000000000018", T, 1, "samsung SM-A546B", tester=0)  # kept a player by hand
 put("loom", "n1n1n1n1-0000-0000-0000-000000000019", T, None, None)                             # no version code, no phone
 put("loom", "f1f1f1f1-0000-0000-0000-000000000020", T, None, None, tag="friend")               # a tag given by hand
+put("coreward", "c1c1c1c1-0000-0000-0000-000000000021", T, 36, "samsung SM-A546B")          # CoreWard's first VA build (11 December 2026)
 c.commit()
 PY
 mark () { sql "SELECT COALESCE(tester, 0) || COALESCE(mark, '') FROM va_install WHERE install LIKE '$1%'"; }
@@ -245,6 +246,7 @@ is "a title not yet in production: all testers"      "$(mark l1l1)" "1closed-tes
 is "tester = 0 given by hand is left alone"           "$(mark z1z1)" "0"
 is "no version code and no phone: not a phone"        "$(mark n1n1)" "1no-device"
 is "a tag given by hand is left alone"                "$(mark f1f1)|$(sql "SELECT tag FROM va_install WHERE install LIKE 'f1f1%'")" "0|friend"
+is "CoreWard, live before it joined VA: a player"   "$(mark c1c1)|$(sql "SELECT build FROM va_daily_user WHERE install LIKE 'c1c1%'")" "0|release"
 # (start's own readiness check already ran the summary once; the marks above are its work.)
 python3 -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute(sys.argv[2]); c.commit()' "$DB" "UPDATE va_install SET dev_model = 'samsung SM-A546B', first_day = $((T-20)) WHERE install LIKE 'n1n1%'"
 fire

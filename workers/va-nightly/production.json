@@ -13,6 +13,7 @@
   ],
   "loom": { "from": "2026-10-30", "min_vc": 0, "note": "production since versionCode 29, uploaded 30 October 2026" },
   "papersquadron": { "from": "2026-01-01", "min_vc": 0, "note": "in production before it joined Voltix Analytics on 3 November 2026" },
+  "coreward": { "from": "2026-01-01", "min_vc": 36, "note": "in production for months before it joined Voltix Analytics (11 December 2026); 35 is the live code and sends nothing, so every build that sends is 36 or above" },
   "pocketfoundry": { "from": "2026-11-24", "min_vc": 9, "note": "a production title from 24 November 2026 (company D-094)" },
   "sombra": { "from": "2026-11-24", "min_vc": 13, "note": "AshenRise; versionCode 13 was its first production build" },
   "matsurilights": { "from": "2026-12-09", "min_vc": 4, "note": "production bundle 4 uploaded 9 December 2026" },

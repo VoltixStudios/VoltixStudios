@@ -15,6 +15,7 @@
  *   sombra         ~/voltix_studios/Sombra/docs/ANALYTICS.md (AshenRise)
  *   pocketfoundry  ~/voltix_studios/PocketFoundry/docs/ANALYTICS.md
  *   papersquadron  ~/voltix_studios/PaperSquadron/docs/ANALYTICS-VA.md
+ *   coreward       ~/voltix_studios/CoreWard/docs/ANALYTICS-VA.md
  *   reefseek       ~/voltix_studios/ReefSeek/docs/ANALYTICS.md
  *   matsurilights  ~/voltix_studios/MatsuriLights/docs/ANALYTICS.md
  *   lostsocks      ~/voltix_studios/LostSocks/docs/ANALYTICS.md
@@ -147,6 +148,33 @@ const PAPERSQUADRON_PROPS = [
   "rc_variant", "days_played", "streak", "language", "ads_consent",
 ];
 
+// CoreWard (Unity): ~/voltix_studios/CoreWard/docs/ANALYTICS-VA.md (registered 11 December 2026, before
+// the first build that sends). Every event the game sends Firebase (Economy/IAnalytics.cs, Events), under
+// its own names, except tutorial_step, sent as first_session_step, and iap_failed, sent as
+// purchase_failed with its reason also as state; ad_impression is not sent, ad_paid carries it. Plus the
+// VA-only rows the game's VoltixAnalytics.cs adds: app_open, app_hidden, install_source, level_start and
+// level_end for an Expedition tier (success and left, as the other level games send them), the rewarded
+// advert funnel and the session break as interstitial_shown, ad_paid, purchase_started, and the
+// first-session steps (the tutorial's cards, the tutorial done, the first clears of tiers 1 to 5).
+const COREWARD_EVENTS = [
+  "app_open", "app_hidden", "install_source", "first_session_step", "level_start", "level_end",
+  "ad_paid", "purchase_started", "purchase_failed",
+  "rewarded_ad_started", "rewarded_ad_completed", "interstitial_shown",
+  "tutorial_begin", "tutorial_complete", "post_score", "earn_virtual_currency", "spend_virtual_currency",
+  "unlock_achievement", "purchase", "screen_view",
+  "run_start", "run_end", "run_continue", "tier_cleared", "assist_granted", "mastery_up", "run_abandon",
+  "life_spent", "upgrade_bought", "drone_bought", "boost_bought", "contract_claimed", "ad_shown",
+  "iap_invalid_receipt", "review_prompt",
+  "notification_scheduled", "notification_opened", "notification_permission",
+];
+
+// Firebase's set (Props in Economy/IAnalytics.cs) plus, VA-only, streak and payer (day_streak and
+// is_payer under the names the nightly summary reads), no_ads, app_version, version_code and language.
+const COREWARD_PROPS = [
+  "highest_tier", "drone_equipped", "total_runs", "is_payer", "ads_consent", "days_played",
+  "day_streak", "best_day_streak", "streak", "payer", "no_ads", "app_version", "version_code", "language",
+];
+
 // Reef & Seek: ~/voltix_studios/ReefSeek/docs/ANALYTICS.md, "Events" (registered 14 November 2026).
 // level_end carries success and left as AshenRise's does, so wins, losses and reefs left count the same way.
 const REEFSEEK_EVENTS = [
@@ -271,6 +299,14 @@ export const GAMES = {
     props: new Set(PAPERSQUADRON_PROPS),
     licence:
       "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAj6YF8xiiydrfoOCqZEl9NnptX1M6XyzaLejFth4p85hm7hsoPnbl+4KUmwGDJp3hVaC0v56WhlKrDZsT9EgBurZfhqxQ+8HCj6fR5VrO6SHwp75eXN5u+qMGYCyGz45j7b0aqrhVqOntQWFz80/TdeaYi3IqsUeoOVwZRz0pMK7nKJjZ+1egAcrlht/Cj43jVm0DZik/NXIYiok8jZwWD0gEOE2LqUk2lJmgIcgCZKanYVdRxBaznEk0TwNgtv3us2sfdZ6WR4VAKFd8dis7s2DfsqQ3ND/eYOHbwVzy2pbGMkS9kwSYTjeKIObxriJQg+YVSuPjJvCx4Zp3suo8FQIDAQAB",
+  },
+  // The licence key is the one built into the game (Economy/PlayLicence.cs, PlayLicence.KeyBase64).
+  coreward: {
+    pkg: "com.voltixstudios.coreward",
+    events: new Set(COREWARD_EVENTS),
+    props: new Set(COREWARD_PROPS),
+    licence:
+      "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA4zJhTtX+GVRpoEXzwHV/qfSso/vOd9ILyFYcCEg7uEsr90+2oZcuUjzHBXs3ubhahJkm9bBGmP+LsHVgu0yCf0cPs7PG7DzXrhDjzJEU9BgpQOu9UoQ779kLKwxZG81PrlXePBFMbAlDhukofDGzKpNa5+69EulhFDVZUuAgY9tn7TkvgN152VKy1pOgC+IYd8QuNBIzt7DPh7qywvMhbMXDkdO5sAfDY2RmK+RBSiZwk93ZjRcHoh6dQLAqchUYq5iIi3pjFBtYVAfhfx/UpOsr3xTe3Qlphpc1pUq4usME/vhxsrQr8LHHfQRHxh1jxygfnTVilcQz994AdAPmfQIDAQAB",
   },
   // The licence key is ReefSeek's PLAY_LICENCE_KEY, the one its Android build compiles in (added 18 November 2026).
   reefseek: {

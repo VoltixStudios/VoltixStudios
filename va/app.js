@@ -25,7 +25,8 @@
                  health: "Errors, late data, the collector and the nightly run" };
   const NS = "http://www.w3.org/2000/svg";
   const NAMES = { loom: "Loom", sombra: "AshenRise", pocketfoundry: "Pocket Foundry", papersquadron: "Paper Squadron",
-                  matsurilights: "Matsuri Lights", reefseek: "Reef & Seek", lostsocks: "Lost Socks" };
+                  matsurilights: "Matsuri Lights", reefseek: "Reef & Seek", lostsocks: "Lost Socks",
+                  coreward: "CoreWard" };
 
   /* ---------- small helpers ---------- */
   function h(tag, props, ...kids) {
@@ -189,6 +190,27 @@
       use: [["Flew a world", "run_start"], ["Cleared a world", "world_cleared"], ["Weekly survival", "survival_start"],
             ["Bought gear", "gear_bought"], ["Upgraded gear", "gear_upgraded"], ["Picked up a health pack", "health_pack"],
             ["Short at the hangar", "shop_short"], ["Opened the store", "iap_store_open"]],
+    },
+    /* CoreWard (Unity, 11 December 2026): the first session is the tutorial's eleven cards (the first ten
+       as card_1 to card_10, the eleventh as tutorial_done), then the first clears of tiers 1 to 5; its daily
+       reminder; the descent loop and its shops. An Expedition tier won counts as a win through level_end's
+       success. CoreWard/docs/ANALYTICS-VA.md. */
+    coreward: {
+      steps: [["tutorial", "Started the tutorial"], ["card_1", "Drilled down"], ["card_2", "Held to keep drilling"],
+              ["card_3", "Went sideways"], ["card_4", "Drilled upward"], ["card_5", "Survived a falling block"],
+              ["card_6", "Broke a seam"], ["card_7", "Fused four"], ["card_8", "Read the heat bar"],
+              ["card_9", "Read the minerals"], ["card_10", "Cracked a coolant cache"], ["tutorial_done", "Finished the tutorial"],
+              ["tier_1", "Cleared tier 1"], ["tier_2", "Cleared tier 2"], ["tier_3", "Cleared tier 3"],
+              ["tier_4", "Cleared tier 4"], ["tier_5", "Cleared tier 5"]],
+      headline: ["tutorial_done", "Finished the tutorial"], second: ["tier_1", "Cleared tier 1"],
+      opens: ["launcher", "resume"],
+      first: "Cleared a tier, day 1",
+      reminder: [["Asked for permission", "notification_permission"], ["Reminders scheduled", "notification_scheduled"],
+                 ["Opened by a reminder", "notification_opened"]],
+      use: [["Started an Expedition tier", "level_start"], ["Continued a run", "run_continue"], ["Asked about a spare hull", "life_spent"],
+            ["Bought an upgrade", "upgrade_bought"], ["Bought a drone", "drone_bought"], ["Bought a boost", "boost_bought"],
+            ["Claimed a contract", "contract_claimed"], ["Given a free boost", "assist_granted"], ["Raised a drone's mastery", "mastery_up"],
+            ["Asked to rate the game", "review_prompt"]],
     },
     /* AshenRise: the first session's milestones (AN.step), what players do in the hub. It has no
        reminders. Sombra/docs/ANALYTICS.md. */

@@ -10,17 +10,9 @@
  * Spend comes from Google Ads itself: a script in the advertising account posts
  * each campaign's day to /collect/ads every hour (va_ads_day).
  */
-export const CAMPAIGNS = [
-  {
-    name: "Google Ads test",
-    note: "PS-ADS-TEST EUR 1.00 a day, Loom-ADS-TEST EUR 3.00 a day (raised from EUR 1.00 by 5 November), target cost per install EUR 0.15, EUR 30 across both (D-057, D-066).",
-    games: ["loom", "papersquadron"],
-    /* Each game's campaign by its name in Google Ads, so the spend the Google Ads script
-       posts (va_ads_day) can be put beside the players VA counted. */
-    ads: { loom: "Loom-ADS-TEST", papersquadron: "PS-ADS-TEST" },
-    countries: ["DE", "FR", "NL", "US", "CA", "AE", "SA", "NO", "SE", "AU", "NZ"],
-    start: "2026-11-04",
-    review: "2026-11-18",
-    budgetEur: 30,
-  },
-];
+/* Empty since 12 December 2026: the Today page now lists every campaign live from Google Ads
+   (va_ads_campaign, its "Google Ads" card), and each game's tile counts its paid players by the
+   install referrer instead of by country. The list stays for a test that has to be followed by
+   country, which the live card cannot do. The last entry, "Google Ads test" (Loom and Paper
+   Squadron, 4 to 18 November 2026, D-057, D-066), is in this file's history. */
+export const CAMPAIGNS = [];

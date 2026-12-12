@@ -411,17 +411,17 @@ echo "Today, every game at once"
 TID=56565656-7878-9090-1212-343434343434; RID=56565656-7878-9090-1212-000000000000
 post /collect "{\"v\":1,\"g\":\"papersquadron\",\"i\":\"$TID\",\"p\":\"app\",\"vc\":50,\"e\":[{\"n\":\"app_open\",\"t\":$NOW,\"s\":\"t1\",\"q\":1,\"d\":$TD,\"x\":{\"build\":\"release\",\"cause\":\"launcher\"}},{\"n\":\"ad_paid\",\"t\":$NOW,\"s\":\"t1\",\"q\":2,\"d\":$TD,\"x\":{\"build\":\"release\",\"value\":0.0025,\"currency\":\"USD\"}}]}" >/dev/null
 post /collect "{\"v\":1,\"g\":\"papersquadron\",\"i\":\"$RID\",\"p\":\"app\",\"dev\":{\"model\":\"Google sdk_gphone64_arm64\"},\"e\":[{\"n\":\"app_open\",\"t\":$NOW,\"s\":\"r1\",\"q\":1,\"d\":$TD,\"x\":{\"build\":\"release\"}}]}" >/dev/null
-sqlw "UPDATE va_install SET country = 'SA' WHERE install IN ('$TID', '$RID')"   # a campaign country; the dev server has none
+sqlw "UPDATE va_install SET country = 'SA', src_source = 'google-ads' WHERE install IN ('$TID', '$RID')"   # both from Google Ads
 TJ=$(curl -s -H "Cookie: $FRESH" "$U/va/api/today")
 tj () { echo "$TJ" | python3 -c "import json,sys; d=json.load(sys.stdin); g={x['game']:x for x in d['games']}; print($1)"; }
 is "Today answers for every production game, and no other"  "$(tj "','.join(sorted(g))")" "coreward,loom,matsurilights,papersquadron,pocketfoundry,reefseek,sombra"
 is "the games shown are the ones in production.json"        "$(cd "$SITE" && node -e 'import("./functions/_va/games.js").then(m => console.log(m.SHOWN.slice().sort().join(",")))')" "$(python3 -c "import json; print(','.join(sorted(k for k in json.load(open('$SITE/workers/va-nightly/production.json')) if not k.startswith('_'))))")"
 is "a game not in production is not shown: Lost Socks answers as Loom" "$(curl -s -H "Cookie: $FRESH" "$U/va/api/today?game=lostsocks" | python3 -c "import json,sys; print(json.load(sys.stdin).get('game'))")" "loom"
-is "a campaign-country player counts, Google's test phone does not" "$(tj "g['papersquadron']['newCampaign']")" "1"
-is "a game outside the campaign has no campaign count"      "$(tj "g['pocketfoundry']['newCampaign']")" "None"
+PAIDPS="SELECT COUNT(*) FROM va_install WHERE game = 'papersquadron' AND src_source = 'google-ads' AND COALESCE(dev_model, '') NOT LIKE 'Google sdk_gphone%'"
+is "Google's test phone came from Google Ads too"           "$(sql "SELECT src_source FROM va_install WHERE install = '$RID'")" "google-ads"
+is "a paid player counts as from Google Ads, Google's test phone does not" "$(tj "g['papersquadron']['newPaid']")" "$(sql "$PAIDPS")"
+is "no hand-written campaign is followed any more"          "$(tj "(len(d['campaigns']), g['pocketfoundry']['newCampaign'])")" "(0, None)"
 is "the adverts paid today are added up, in their currency" "$(tj "g['papersquadron']['ads']")" "[{'currency': 'USD', 'value': 0.0025}]"
-is "the campaign is followed, Loom and Paper Squadron"      "$(tj "d['campaigns'][0]['name'] + ': ' + ','.join(x['game'] for x in d['campaigns'][0]['games'])")" "Google Ads test: loom,papersquadron"
-is "with Paper Squadron's campaign player counted"          "$(tj "[x for x in d['campaigns'][0]['games'] if x['game']=='papersquadron'][0]['campaign']['n']")" "1"
 
 echo "Sr. Orra's own phones: out of Players unless My phones is on"
 MID=78787878-9090-1212-3434-565656565656
@@ -445,7 +445,7 @@ is "Health lists his phone and the friend's"                "$(apif "health?game
 echo "Google Ads figures from the script in the account"
 AK="test-ads-key-0123456789"
 apost () { curl -s -X POST "$U/collect/ads" -H 'Content-Type: application/json' ${2:+-H "X-VA-Key: $2"} --data-binary "$1"; }
-D0=$(date -u +%F)
+D0=$(TZ=Europe/Madrid date +%F)   # the account's day: Google Ads counts in Madrid time
 ADS="{\"v\":1,\"customer\":\"5631789212\",\"currency\":\"EUR\",\"rows\":[{\"date\":\"$D0\",\"campaign_id\":\"111\",\"campaign\":\"Loom-ADS-TEST\",\"status\":\"ENABLED\",\"channel\":\"MULTI_CHANNEL\",\"cost_micros\":950000,\"impressions\":1200,\"clicks\":40,\"conversions\":6,\"budget_micros\":1000000},{\"date\":\"$D0\",\"campaign_id\":\"222\",\"campaign\":\"PS-ADS-TEST\",\"cost_micros\":400000,\"conversions\":2},{\"date\":\"nope\",\"campaign_id\":\"333\",\"cost_micros\":1}]}"
 is "without the key nothing is accepted"                     "$(apost "$ADS")" '{"error":"key"}'
 is "nor with a wrong key"                                    "$(apost "$ADS" wrong-key)" '{"error":"key"}'
@@ -453,12 +453,41 @@ is "with the key each campaign day is kept, a bad row refused" "$(apost "$ADS" "
 apost "${ADS//950000/1200000}" "$AK" >/dev/null
 is "a day sent again replaces itself"                        "$(sql "SELECT COUNT(*), MAX(cost_micros) FROM va_ads_day WHERE campaign_id = '111'")" "1|1200000"
 TJ=$(curl -s -H "Cookie: $FRESH" "$U/va/api/today")
-is "Today puts the spend beside the campaign's players"      "$(tj "[(x['game'], x['ads']['cost'], x['ads']['installs']) for x in d['campaigns'][0]['games']]")" "[('loom', 1200000, 6), ('papersquadron', 400000, 2)]"
+is "with no campaign list yet, Today lists no campaign"      "$(tj "d['adsNow']['campaigns']")" "[]"
 is "and says when the figures came"                          "$(tj "d['adsLast']['rows']")" "2"
+# The campaign list (12 December 2026): every campaign as it stands, replacing the table as a whole.
+FUT=$(TZ=Europe/Madrid date -d '+3 days' '+%F 23:59:59'); PAST=$(TZ=Europe/Madrid date -d '-2 days' '+%F 23:59:59')
+CAMPS=$(python3 - "$D0" "$FUT" "$PAST" <<'PY'
+import json, sys
+d0, fut, past = sys.argv[1:4]
+print(json.dumps({"v": 1, "currency": "EUR", "rows": [
+  {"date": d0, "campaign_id": "111", "campaign": "Loom-ADS-TEST", "cost_micros": 1200000, "conversions": 6}],
+  "campaigns": [
+  {"campaign_id": "111", "campaign": "Loom-ADS-TEST", "status": "ENABLED", "primary_status": "ELIGIBLE", "channel": "MULTI_CHANNEL",
+   "bidding": "TARGET_CPA", "target_micros": 400000, "budget_micros": 3000000, "start": "2026-10-06 21:08:31", "end": fut,
+   "geo_type": "PRESENCE", "countries": ["US", "DE", "fr", "nope"], "goal": "FIREBASE_ANDROID_FIRST_OPEN", "app_id": "com.voltixstudios.loom"},
+  {"campaign_id": "222", "campaign": "PS-ADS-TEST", "status": "PAUSED", "budget_micros": 1000000, "app_id": "com.voltixstudios.papersquadron"},
+  {"campaign_id": "333", "campaign": "AR-TEST-ADS", "status": "ENABLED", "budget_micros": 4000000, "end": past, "app_id": "com.voltixstudios.ashenrise"},
+  {"campaign_id": "x1", "campaign": "bad"}]}))
+PY
+)
+is "the campaign list is kept, a bad campaign refused"       "$(apost "$CAMPS" "$AK")" '{"ok":true,"kept":1,"campaigns":3,"refused":1}'
+is "countries are kept as two-letter codes"                  "$(sql "SELECT countries FROM va_ads_campaign WHERE campaign_id = '111'")" "US,DE,FR"
+TJ=$(curl -s -H "Cookie: $FRESH" "$U/va/api/today")
+is "Today says which campaigns are on, paused and ended"     "$(tj "sorted((k['name'], k['state'], k['game']) for k in d['adsNow']['campaigns'])")" "[('AR-TEST-ADS', 'ended', 'sombra'), ('Loom-ADS-TEST', 'on', 'loom'), ('PS-ADS-TEST', 'paused', 'papersquadron')]"
+is "and counts only the one that is on, with its budget"     "$(tj "(d['adsNow']['on'], d['adsNow']['daily'])")" "(1, 3000000)"
+is "with its spend today and in seven days, and conversions" "$(tj "[(k['today'], k['week'], k['conv']) for k in d['adsNow']['campaigns'] if k['id']=='111'][0]")" "(1200000, 1200000, 6)"
+is "and the paid players VA counted for each game"           "$(tj "[k['paid7'] for k in d['adsNow']['campaigns'] if k['id']=='222'][0]")" "$(sql "$PAIDPS")"
+is "with no credit written, none is shown"                   "$(tj "d['adsNow']['credit']")" "None"
+sqlw "INSERT INTO va_meta (k, v) VALUES ('ads_credit', '{\"credit_micros\": 200000000, \"counts_from\": \"$D0\", \"expires\": \"2027-02-10\"}')"
+TJ=$(curl -s -H "Cookie: $FRESH" "$U/va/api/today")
+is "the credit shows what has been spent since it began"     "$(tj "(d['adsNow']['credit']['credit_micros'], d['adsNow']['credit']['spent_micros'])")" "(200000000, 1600000)"   # Loom's 1.20 and Paper Squadron's 0.40 today
+is "a send without the list leaves it as it was"             "$(apost "$ADS" "$AK" >/dev/null; sql "SELECT COUNT(*) FROM va_ads_campaign")" "3"
+apost "$(echo "$CAMPS" | python3 -c 'import json,sys; b=json.load(sys.stdin); b["campaigns"]=b["campaigns"][:1]; print(json.dumps(b))')" "$AK" >/dev/null
+is "a campaign removed in Google Ads leaves the list"        "$(sql "SELECT group_concat(campaign_id) FROM va_ads_campaign")" "111"
+is "and the list says where it came from"                    "$(sql "SELECT json_extract(v, '\$.source') || '|' || json_extract(v, '\$.n') FROM va_meta WHERE k = 'ads_campaigns_last'")" "Google Ads script|1"
 ACT="{\"v\":1,\"currency\":\"EUR\",\"from\":\"$D0\",\"to\":\"$D0\",\"rows\":[{\"date\":\"$D0\",\"campaign_id\":\"111\",\"campaign\":\"Loom-ADS-TEST\",\"cost_micros\":1200000,\"conversions\":6}],\"actions\":[{\"date\":\"$D0\",\"campaign_id\":\"111\",\"action\":\"Descargas de Loom (Android) del 2026-10-06T21:04:48.572\",\"category\":\"DOWNLOAD\",\"conversions\":6,\"all_conversions\":6},{\"date\":\"$D0\",\"campaign_id\":\"111\",\"action\":\"Loom - com.voltixstudios.loom (Android) First open\",\"category\":\"DOWNLOAD\",\"conversions\":0,\"all_conversions\":2},{\"date\":\"nope\",\"campaign_id\":\"111\",\"action\":\"x\"}]}"
 is "conversions by action are kept, a bad one refused"       "$(apost "$ACT" "$AK")" '{"ok":true,"kept":1,"actions":2,"refused":1}'
-TJ=$(curl -s -H "Cookie: $FRESH" "$U/va/api/today")
-is "Today shows downloads beside Firebase's first opens"     "$(tj "[(a['category'], a['n']) for a in d['campaigns'][0]['games'][0]['ads']['actions']]")" "[('DOWNLOAD', 6), ('DOWNLOAD', 2)]"
 apost "$(echo "$ACT" | python3 -c 'import json,sys; b=json.load(sys.stdin); b["actions"]=b["actions"][:1]; print(json.dumps(b))')" "$AK" >/dev/null
 is "an action Google drops from a day sent again is dropped" "$(sql "SELECT COUNT(*), SUM(all_conv) FROM va_ads_conv WHERE campaign_id = '111'")" "1|6.0"
 is "a script without actions leaves them as they were"      "$(apost "$ADS" "$AK" >/dev/null; sql "SELECT COUNT(*) FROM va_ads_conv")" "1"

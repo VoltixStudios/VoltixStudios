@@ -13,6 +13,11 @@
  * and `to`, the days its query covered. They go to va_ads_conv, and every day in that span is
  * replaced as a whole, so an action Google has since revised to nothing disappears too.
  *
+ * The script may also send `campaigns`: every campaign in the account as it stands now (status,
+ * Google's primary status, budget, target, start and end, countries, what it bids on, the app).
+ * That list is complete, so it replaces va_ads_campaign as a whole; a send without it leaves the
+ * table as it was. Added 12 December 2026, so the Today page shows which campaigns are on.
+ *
  * The script proves itself with the secret VA_ADS_KEY, held by the Pages project
  * and by the script and nowhere else (never in this repository). Without the
  * secret set here, nothing is accepted.
@@ -20,7 +25,7 @@
 
 import { same } from "../_va/lib.js";
 
-const MAX_ROWS = 500, MAX_ACTIONS = 2000;
+const MAX_ROWS = 500, MAX_ACTIONS = 2000, MAX_CAMPAIGNS = 200;
 const json = (body, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
 
@@ -32,6 +37,10 @@ function dayOf(iso) {
   return d >= 0 && d < 3650 ? d : null;
 }
 const num = (v, max) => { const n = Number(v); return Number.isFinite(n) && n >= 0 && n <= max ? n : null; };
+const stamp = (v) => (typeof v === "string" && /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(v) ? v : null);
+const word = (v) => (typeof v === "string" && /^[A-Z_]{1,40}$/.test(v) ? v : null);
+const codes = (v) => (Array.isArray(v) ? v : typeof v === "string" ? v.split(",") : [])
+  .map((x) => String(x).trim().toUpperCase()).filter((x) => /^[A-Z]{2}$/.test(x)).slice(0, 250).join(",") || null;
 const text = (v, max) => (typeof v === "string" ? v.replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, max) || null : null);
 
 export async function onRequestPost({ request, env }) {
@@ -45,6 +54,8 @@ export async function onRequestPost({ request, env }) {
   if (!b || b.v !== 1 || !Array.isArray(b.rows) || b.rows.length > MAX_ROWS) return json({ error: "body" }, 400);
   const acts = Array.isArray(b.actions) ? b.actions : null;
   if (acts && acts.length > MAX_ACTIONS) return json({ error: "body" }, 400);
+  const camps = Array.isArray(b.campaigns) ? b.campaigns : null;
+  if (camps && camps.length > MAX_CAMPAIGNS) return json({ error: "body" }, 400);
 
   const currency = /^[A-Z]{3}$/.test(b.currency || "") ? b.currency : null;
   const now = Date.now();
@@ -100,6 +111,29 @@ export async function onRequestPost({ request, env }) {
     } else refused += good.length;
   }
 
+  /* The campaigns as they stand: the list is complete, so the table is cleared and written again. */
+  let campaigns = 0;
+  if (camps) {
+    const rowsC = [];
+    for (const k of camps) {
+      const id = k && text(String(k.campaign_id || ""), 32);
+      if (!id || !/^\d+$/.test(id)) { refused++; continue; }
+      const micros = (v) => (num(v, 1e13) === null ? null : Math.round(num(v, 1e13)));
+      rowsC.push(db.prepare(
+        `INSERT INTO va_ads_campaign (campaign_id, campaign, status, primary_status, channel, bidding, target_micros,
+                                      budget_micros, start_at, end_at, geo_type, countries, goal, app_id, currency, updated)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)
+         ON CONFLICT (campaign_id) DO NOTHING`
+      ).bind(id, text(k.campaign, 120), word(k.status), word(k.primary_status), word(k.channel), word(k.bidding),
+        micros(k.target_micros), micros(k.budget_micros), stamp(k.start), stamp(k.end), word(k.geo_type),
+        codes(k.countries), text(k.goal, 120), text(k.app_id, 120), currency, now));
+    }
+    writes.push(db.prepare("DELETE FROM va_ads_campaign"), ...rowsC);
+    campaigns = rowsC.length;
+    writes.push(db.prepare("INSERT INTO va_meta (k, v) VALUES ('ads_campaigns_last', ?) ON CONFLICT (k) DO UPDATE SET v = excluded.v")
+      .bind(JSON.stringify({ at: now, n: campaigns, source: "Google Ads script" })));
+  }
+
   writes.push(db.prepare("INSERT INTO va_meta (k, v) VALUES ('ads_last', ?) ON CONFLICT (k) DO UPDATE SET v = excluded.v")
     .bind(JSON.stringify({ at: now, rows: kept, actions, refused, customer: text(String(b.customer || ""), 20) })));
   try {
@@ -107,5 +141,9 @@ export async function onRequestPost({ request, env }) {
   } catch (e) {
     return json({ error: "store" }, 503);
   }
-  return json(acts ? { ok: true, kept, actions, refused } : { ok: true, kept, refused });
+  const out = { ok: true, kept };
+  if (acts) out.actions = actions;
+  if (camps) out.campaigns = campaigns;
+  out.refused = refused;
+  return json(out);
 }

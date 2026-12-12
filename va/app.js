@@ -814,7 +814,8 @@
   const adMoney = (v) => (v < 0.01 ? v.toFixed(4) : v.toFixed(2));
   PAGES.today = (d) => {
     const T = todayDay();
-    const out = d.campaigns.map((k) => campaignCard(k, d.adsLast));
+    const out = (d.adsNow && d.adsNow.campaigns.length ? [adsCard(d.adsNow, d.adsLast)] : [])
+      .concat(d.campaigns.map((k) => campaignCard(k, d.adsLast)));
     const games = d.games.slice().sort((a, b) => (b.today - a.today) || (b.yesterday - a.yesterday) || ((b.last || 0) - (a.last || 0)));
     for (const g of games) {
       const stale = !g.last || d.now - g.last > 6 * 3600000;
@@ -830,7 +831,8 @@
           open),
         tiles([
           ["Players today", int(g.today), int(g.yesterday) + " yesterday"],
-          ["New today", int(g.newToday), g.newCampaign === null ? "" : int(g.newCampaign) + " from campaign countries"],
+          ["New today", int(g.newToday), g.newCampaign !== null ? int(g.newCampaign) + " from campaign countries"
+            : g.newPaid ? int(g.newPaid) + " from Google Ads" : ""],
           ["Day-one return", share(g.d1.r, g.d1.n), "started " + dayLabel(T - 8) + "–" + dayLabel(T - 2)],
           ["Purchases today", int(sold), takings || "no adverts paid yet"],
         ])));
@@ -874,6 +876,64 @@
       h("p", { class: "small", style: { margin: 0 }, text: synced + ". Downloads are Google's count, made when the download from Play" +
         " finishes, whether or not the game is ever opened; players are VA's, who opened it: a new player from " +
         k.countries.join(", ") + " since " + dayLabel(k.start) + " counts as the campaign's." }));
+  }
+
+  /* ---------- Google Ads as it stands (Sr. Orra, 12 December 2026: "dynamic, to see which campaigns
+     are active") ----------
+     Every campaign in the account: on, paused or ended, its budget and target, its end date, its
+     spend today and in the last seven days, the conversions it bids on (Firebase first opens), and
+     the paid players VA counted for its game. The list comes from Google Ads every hour and after
+     every change the studio's tool makes; the spend comes from the hourly script. */
+  const ADS_ORDER = { on: 0, ended: 1, paused: 2 };
+  /* 'YYYY-MM-DD HH:MM:SS' in the account's time (Madrid) as "18 Dec 23:59". */
+  const adsTime = (t) => { const m = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2})/.exec(t || "");
+    return m ? (+m[3]) + " " + MONTHS[+m[2] - 1] + (m[4] + m[5] === "2359" ? "" : " " + m[4] + ":" + m[5]) : ""; };
+  const adsDay = (t) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(t || ""); return m ? (+m[3]) + " " + MONTHS[+m[2] - 1] + " " + m[1] : ""; };
+  function adsState(k) {
+    const google = k.primary && !["ELIGIBLE", "ENABLED", "PAUSED", "ENDED"].includes(k.primary)
+      ? " · " + k.primary.toLowerCase().replace(/_/g, " ") : "";
+    if (k.state === "on") return "On" + (k.end ? " to " + adsTime(k.end) : "") + google;
+    if (k.state === "ended") return "Ended " + adsTime(k.end);
+    if (k.state === "paused") return "Paused";
+    return k.state;
+  }
+  function adsCard(a, adsLast) {
+    const code = (a.campaigns.find((k) => k.currency) || {}).currency || "EUR";
+    const list = a.campaigns.slice().sort((x, y) => ((ADS_ORDER[x.state] ?? 3) - (ADS_ORDER[y.state] ?? 3)) ||
+      (y.week - x.week) || String(x.name).localeCompare(String(y.name)));
+    const rows = list.map((k) => [
+      (NAMES[k.game] || k.game || "?") + " · " + k.name, adsState(k),
+      k.budget === null ? "–" : cur(k.budget, code) + " a day", k.target === null ? "–" : cur(k.target, code),
+      cur(k.today, code), cur(k.week, code), int(k.conv), k.paid7 === null ? "–" : int(k.paid7),
+      k.paid7 ? per(k.week, k.paid7, code) : "–"]);
+    const cr = a.credit;
+    const left = cr ? Math.max(0, cr.credit_micros - cr.spent_micros) : 0;
+    const on = list.filter((k) => k.state === "on");
+    const where = on.length ? on.map((k) => (NAMES[k.game] || k.name) + ": " + k.countries.length + " countries" +
+      (k.geoType === "PRESENCE" ? ", people in them" : k.geoType ? ", people in them or interested in them" : "")).join(" · ") : "";
+    const settings = a.settings ? "Campaign list from " + a.settings.source + " " + ago(new Date(a.settings.at).toISOString()) : "No campaign list yet";
+    const spendLine = adsLast ? "spend " + ago(new Date(adsLast.at).toISOString()) : "no spend figures yet";
+    return h("section", { class: "card" },
+      h("div", { class: "ghead" }, h("div", null, h("h2", { text: "Google Ads" }),
+        h("div", { class: "small live" + (a.settings && Date.now() - a.settings.at > 3 * 3600000 ? " stale" : ""),
+          text: settings + " · " + spendLine }))),
+      tiles([
+        ["On now", int(a.on), a.on ? cur(a.daily, code) + " a day together" : "every campaign is off"],
+        ["Spent today", cur(a.today, code), "the account's day, Madrid time"],
+        ["Last 7 days", cur(a.week, code), int(a.conv) + " conversions, Google"],
+        cr ? ["Credit left", cur(left, code), "of " + cur(cr.credit_micros, code) + " · valid to " + adsDay(cr.expires)]
+          : ["Paid players, 7 days", int(sumBy(list, (k) => k.paid7)), "VA, from Google Ads"],
+      ]),
+      cr ? meter(Math.max(0, Math.min(1, cr.spent_micros / (cr.credit_micros || 1))),
+        cur(cr.spent_micros, code) + " of the " + cur(cr.credit_micros, code) + " credit spent since " + adsDay(cr.counts_from) +
+        ", " + cur(left, code) + " left") : null,
+      table(["Campaign", "State", "Budget", "Target", "Today", "7 days", "Conversions", "Paid players", "Per player"], rows),
+      where ? h("p", { class: "small", style: { margin: 0 }, text: "Where the campaigns that are on run: " + where + "." }) : null,
+      h("p", { class: "small", style: { margin: 0 }, text: "Conversions, paid players and the cost per player cover the last seven days. " +
+        "An \"On\" campaign stops by itself on its end date; a word after it is Google's own state, such as learning or limited. " +
+        "Conversions are Google's count of what each campaign bids on: " +
+        "a Firebase first open since 11 December 2026. Paid players are VA's: new players of the game whose install came from " +
+        "Google Ads in the last seven days, without testers, robots or your phones. Spend is the account's own, in Madrid time." }));
   }
 
   function meter(used, tip) {

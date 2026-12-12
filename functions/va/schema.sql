@@ -115,6 +115,31 @@ CREATE TABLE IF NOT EXISTS va_ads_conv (
   PRIMARY KEY (day, campaign_id, action)
 ) WITHOUT ROWID;
 
+-- Every campaign in the advertising account as it stands now, so the Today page can show which are
+-- on, paused or ended, with their budget, target, end date and countries (Sr. Orra, 12 December 2026:
+-- "dynamic, to see which campaigns are active"). The whole table is replaced by each complete list:
+-- the Google Ads script sends one every hour (functions/collect/ads.js), and the studio's own tool
+-- (voltix_company ops/google-ads/ads.py va-push) writes one after every change it applies.
+-- Holds nothing about any player.
+CREATE TABLE IF NOT EXISTS va_ads_campaign (
+  campaign_id    TEXT    PRIMARY KEY,
+  campaign       TEXT,                    -- its name in Google Ads
+  status         TEXT,                    -- ENABLED or PAUSED, as set
+  primary_status TEXT,                    -- Google's own summary: ELIGIBLE, LIMITED, LEARNING, PAUSED, ENDED...
+  channel        TEXT,                    -- MULTI_CHANNEL is an App campaign
+  bidding        TEXT,                    -- TARGET_CPA for the studio's App campaigns
+  target_micros  INTEGER,                 -- the target cost per conversion (a first open, from 11 December 2026)
+  budget_micros  INTEGER,                 -- the daily budget
+  start_at       TEXT,                    -- 'YYYY-MM-DD HH:MM:SS', the account's time zone (Europe/Madrid)
+  end_at         TEXT,                    -- the same, or NULL for no end date
+  geo_type       TEXT,                    -- PRESENCE (people in the countries) or PRESENCE_OR_INTEREST
+  countries      TEXT,                    -- two-letter codes, comma-separated
+  goal           TEXT,                    -- what it bids on: FIREBASE_ANDROID_FIRST_OPEN, or a download
+  app_id         TEXT,                    -- the Play package the campaign advertises
+  currency       TEXT,
+  updated        INTEGER NOT NULL         -- ms
+) WITHOUT ROWID;
+
 -- Phones that may sign in with a fingerprint instead of the password and code:
 -- the public half of a key the phone keeps in its secure hardware, usable there
 -- only after its own fingerprint check (functions/_va/device.js, the VA app).

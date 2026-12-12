@@ -23,7 +23,7 @@
  * come back exact, so totals still add up.
  */
 
-import { SHOWN } from "../../_va/games.js";
+import { SHOWN, GAMES } from "../../_va/games.js";
 import { vaDay, DAY0 } from "../../_va/lib.js";
 import { CAMPAIGNS } from "../../_va/campaigns.js";
 
@@ -362,7 +362,7 @@ const PAGES = {
     const camp = CAMPAIGNS.filter((k) => vaDay(Date.parse(k.start)) <= T);
     const inList = (k) => k.countries.map((x) => `'${x.replace(/[^A-Z]/g, "")}'`).join(",");
     const fresh = await c.all(`
-      SELECT i.game, COUNT(*) AS n, i.country AS country FROM ${players}
+      SELECT i.game, COUNT(*) AS n, i.country AS country, SUM(i.src_source = 'google-ads') AS paid FROM ${players}
         AND i.first_seen >= ${start}
         AND EXISTS (SELECT 1 FROM va_batch b, json_each(b.events) e
                     WHERE b.game = i.game AND b.install = i.install AND b.day = ${T} AND ${REL})
@@ -395,6 +395,7 @@ const PAGES = {
         game: g, today: l.today || 0, yesterday: l.yesterday || 0,
         newToday: f.reduce((a, r) => a + r.n, 0),
         newCampaign: k ? f.filter((r) => k.countries.includes(r.country)).reduce((a, r) => a + r.n, 0) : null,
+        newPaid: f.reduce((a, r) => a + (r.paid || 0), 0),
         last: (last.find((r) => r.game === g) || {}).at || null,
         ads: ads.filter((r) => r.game === g && r.value).map((r) => ({ currency: r.currency || "", value: r.value })),
         purchases: bought.filter((r) => r.game === g).map((r) => ({ currency: r.currency || "", n: r.n, micros: r.micros })),
@@ -464,9 +465,65 @@ const PAGES = {
       });
     }
     const adsLast = await c.one(`SELECT v FROM va_meta WHERE k = 'ads_last'`);
-    return { now, games, campaigns, adsLast: adsLast.v ? JSON.parse(adsLast.v) : null };
+    const adsNow = await liveAds(c, T, players);
+    return { now, games, campaigns, adsLast: adsLast.v ? JSON.parse(adsLast.v) : null, adsNow };
   },
 };
+
+/* The account's clock. Google Ads keeps its days, start and end times in the account's own time
+   zone, Europe/Madrid, so "today" for spending and "has it ended" are read there, not in UTC. */
+function accountNow(ms = Date.now()) {
+  const p = Object.fromEntries(new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Madrid", year: "numeric", month: "2-digit",
+    day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" })
+    .formatToParts(new Date(ms)).map((x) => [x.type, x.value]));
+  return { day: Math.round((Date.UTC(+p.year, +p.month - 1, +p.day) - DAY0) / 86400000),
+           text: `${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute}:${p.second}` };
+}
+const dayOfIso = (iso) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || "");
+  return m ? Math.round((Date.UTC(+m[1], +m[2] - 1, +m[3]) - DAY0) / 86400000) : null; };
+
+/* Google Ads as it stands (Sr. Orra, 12 December 2026: "dynamic, to see which campaigns are active"):
+   every campaign from va_ads_campaign with whether it is on, paused or ended; its spend today and in
+   the last seven days and its conversions (first opens) from va_ads_day; the paid players VA counted
+   for its game in the last seven days; and the promotional credit (va_meta 'ads_credit', written by
+   ads.py va-push from its config) with what has been spent since it began to count. */
+async function liveAds(c, T, players) {
+  const acct = accountNow(), AD = acct.day;
+  const list = await c.all(`SELECT * FROM va_ads_campaign ORDER BY campaign`);
+  const spend = await c.all(`
+    SELECT campaign_id, MAX(currency) AS currency,
+           SUM(CASE WHEN day = ${AD} THEN cost_micros ELSE 0 END) AS today,
+           SUM(cost_micros) AS week, SUM(conversions) AS conv
+    FROM va_ads_day WHERE day > ${AD - 7} GROUP BY campaign_id`);
+  const paid = await c.all(`
+    SELECT i.game, COUNT(*) AS n FROM ${players}
+      AND i.src_source = 'google-ads' AND COALESCE(i.mark, '') = '' AND i.first_seen >= ${DAY0 + (T - 6) * 86400000}
+    GROUP BY i.game`);
+  const metaOf = async (k) => { const r = await c.one(`SELECT v FROM va_meta WHERE k = '${k}'`); return r.v ? JSON.parse(r.v) : null; };
+  const settings = await metaOf("ads_campaigns_last"), credit = await metaOf("ads_credit");
+  if (credit) {
+    const from = dayOfIso(credit.counts_from);
+    const r = from === null ? {} : await c.one(`SELECT SUM(cost_micros) AS spent FROM va_ads_day WHERE day >= ${from}`);
+    credit.spent_micros = r.spent || 0;
+  }
+  const gameOf = (app) => Object.keys(GAMES).find((g) => GAMES[g].pkg === app) || null;
+  const campaigns = list.map((k) => {
+    const s = spend.find((x) => x.campaign_id === k.campaign_id) || {};
+    const game = gameOf(k.app_id);
+    const ended = !!(k.end_at && k.end_at < acct.text);
+    const state = k.status === "PAUSED" ? "paused" : k.status !== "ENABLED" ? (k.status || "unknown").toLowerCase()
+      : ended ? "ended" : "on";
+    return { id: k.campaign_id, name: k.campaign, game, state, primary: k.primary_status, budget: k.budget_micros,
+             target: k.target_micros, start: k.start_at, end: k.end_at, geoType: k.geo_type,
+             countries: k.countries ? k.countries.split(",") : [], goal: k.goal, currency: k.currency || s.currency || "EUR",
+             today: s.today || 0, week: s.week || 0, conv: s.conv || 0,
+             paid7: game ? ((paid.find((x) => x.game === game) || {}).n || 0) : null };
+  });
+  const on = campaigns.filter((k) => k.state === "on");
+  return { accountNow: acct.text, campaigns, on: on.length, daily: on.reduce((a, k) => a + (k.budget || 0), 0),
+           today: campaigns.reduce((a, k) => a + k.today, 0), week: campaigns.reduce((a, k) => a + k.week, 0),
+           conv: campaigns.reduce((a, k) => a + k.conv, 0), settings, credit };
+}
 
 /* Google's pre-launch test devices, the same rule as TESTER_RULE in workers/va-nightly/src/index.js
    (keep the two the same). The nightly run marks them as testers twice a day; between runs the

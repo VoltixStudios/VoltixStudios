@@ -998,7 +998,7 @@
     /* A view saved on this phone is shown as it is, with no request at all: the figures are
        read from the database only when Sr. Orra asks (Refresh now, or Load for a view never
        saved), because every read counts against D1's free daily limit (13 November 2026). */
-    const saved = views.get(viewKey());
+    const saved = savedView(viewKey());
     if (saved) { try { render(saved.d, saved.at); return; } catch (e) { /* saved by an older dashboard: ask again */ } }
     document.getElementById("subtitle").textContent = SUBS[state.page] || "";
     document.getElementById("summaryLine").textContent = "Figures are read from the database only when you ask.";
@@ -1015,7 +1015,25 @@
     else params.range = state.range === "custom" ? "30" : state.range;
     return params;
   }
-  const viewKey = (page) => (page || state.page) + "?" + new URLSearchParams(viewParams());
+  /* Today shows every game at once and depends on My phones alone, so it is saved once, whatever
+     game, range and builds are chosen for the other tabs (13 December 2026: it was saved under those
+     choices, so choosing another game brought back an older Today, or none). */
+  const viewKey = (page) => ((page || state.page) === "today" ? "today?" + (state.mine ? "mine=1" : "")
+    : (page || state.page) + "?" + new URLSearchParams(viewParams()));
+  /* A saved view; for Today, also one saved before that change under any game, range and builds,
+     the newest with the same My phones. */
+  function savedView(key) {
+    const v = views.get(key);
+    if (v || !key.startsWith("today?")) return v;
+    let best = null;
+    for (const k of views.keys()) {
+      if (!k.startsWith(views.P + "today?")) continue;
+      if ((new URLSearchParams(k.slice(views.P.length + 6)).get("mine") === "1") !== state.mine) continue;
+      const o = views.get(k.slice(views.P.length));
+      if (o && (!best || o.at > best.at)) best = o;
+    }
+    return best;
+  }
   /* A game's own tabs: everything but Today, which shows every game at once. */
   const GAME_PAGES = ["overview", "acquisition", "retention", "engagement", "progress", "money", "health"];
 
@@ -1054,7 +1072,7 @@
       return mine === ticket;
     } catch (e) {
       if (mine !== ticket || (e && e.message === "login")) return false;
-      const saved = views.get(key);
+      const saved = savedView(key);
       if (saved) render(saved.d, saved.at);
       else box.replaceChildren(h("p", { class: "err", text: "Could not load this page: " + (e && e.message || e) }));
       document.getElementById("summaryLine").textContent += " Could not load new figures: " + (e && e.message || e);

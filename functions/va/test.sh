@@ -457,9 +457,10 @@ is "with no campaign list yet, Today lists no campaign"      "$(tj "d['adsNow'][
 is "and says when the figures came"                          "$(tj "d['adsLast']['rows']")" "2"
 # The campaign list (12 December 2026): every campaign as it stands, replacing the table as a whole.
 FUT=$(TZ=Europe/Madrid date -d '+3 days' '+%F 23:59:59'); PAST=$(TZ=Europe/Madrid date -d '-2 days' '+%F 23:59:59')
-CAMPS=$(python3 - "$D0" "$FUT" "$PAST" <<'PY'
+RUNFROM=$(TZ=Europe/Madrid date -d '-4 days' '+%F 10:00:00')   # AshenRise's run: four days ago to its end two days ago
+CAMPS=$(python3 - "$D0" "$FUT" "$PAST" "$RUNFROM" <<'PY'
 import json, sys
-d0, fut, past = sys.argv[1:4]
+d0, fut, past, runfrom = sys.argv[1:5]
 print(json.dumps({"v": 1, "currency": "EUR", "rows": [
   {"date": d0, "campaign_id": "111", "campaign": "Loom-ADS-TEST", "cost_micros": 1200000, "conversions": 6}],
   "campaigns": [
@@ -467,7 +468,8 @@ print(json.dumps({"v": 1, "currency": "EUR", "rows": [
    "bidding": "TARGET_CPA", "target_micros": 400000, "budget_micros": 3000000, "start": "2026-10-06 21:08:31", "end": fut,
    "geo_type": "PRESENCE", "countries": ["US", "DE", "fr", "nope"], "goal": "FIREBASE_ANDROID_FIRST_OPEN", "app_id": "com.voltixstudios.loom"},
   {"campaign_id": "222", "campaign": "PS-ADS-TEST", "status": "PAUSED", "budget_micros": 1000000, "app_id": "com.voltixstudios.papersquadron"},
-  {"campaign_id": "333", "campaign": "AR-TEST-ADS", "status": "ENABLED", "budget_micros": 4000000, "end": past, "app_id": "com.voltixstudios.ashenrise"},
+  {"campaign_id": "333", "campaign": "AR-TEST-ADS", "status": "ENABLED", "budget_micros": 4000000, "end": past, "app_id": "com.voltixstudios.ashenrise",
+   "run_from": runfrom, "run_to": None},
   {"campaign_id": "x1", "campaign": "bad"}]}))
 PY
 )
@@ -477,12 +479,23 @@ TJ=$(curl -s -H "Cookie: $FRESH" "$U/va/api/today")
 is "Today says which campaigns are on, paused and ended"     "$(tj "sorted((k['name'], k['state'], k['game']) for k in d['adsNow']['campaigns'])")" "[('AR-TEST-ADS', 'ended', 'sombra'), ('Loom-ADS-TEST', 'on', 'loom'), ('PS-ADS-TEST', 'paused', 'papersquadron')]"
 is "and counts only the one that is on, with its budget"     "$(tj "(d['adsNow']['on'], d['adsNow']['daily'])")" "(1, 3000000)"
 is "with its spend today and in seven days, and conversions" "$(tj "[(k['today'], k['week'], k['conv']) for k in d['adsNow']['campaigns'] if k['id']=='111'][0]")" "(1200000, 1200000, 6)"
-is "and the paid players VA counted for each game"           "$(tj "[k['paid7'] for k in d['adsNow']['campaigns'] if k['id']=='222'][0]")" "$(sql "$PAIDPS")"
+is "a paused campaign with no run known counts its days of spend" "$(tj "[k['run']['paid'] for k in d['adsNow']['campaigns'] if k['id']=='222'][0]")" "$(sql "$PAIDPS")"
+is "and its spend in them"                                   "$(tj "[k['run']['spend'] for k in d['adsNow']['campaigns'] if k['id']=='222'][0]")" "400000"
+NOWMS=$(date +%s%3N)
+for x in "arrun-before-00001:5" "arrun-inside-00001:3" "arrun-after-000001:0"; do
+  sqlw "INSERT INTO va_install (game, install, platform, first_seen, last_seen, src_source) VALUES ('sombra', '${x%%:*}', 'app', $((NOWMS - ${x##*:} * 86400000 - 3600000)), $NOWMS, 'google-ads')"
+done
+TJ=$(curl -s -H "Cookie: $FRESH" "$U/va/api/today")
+is "a run goes from when it was switched on to its end"      "$(tj "[(k['run']['from'], k['run']['to']) for k in d['adsNow']['campaigns'] if k['id']=='333'][0]")" "('$RUNFROM', '$PAST')"
+is "and counts only the paid players first seen inside it"   "$(tj "[k['run']['paid'] for k in d['adsNow']['campaigns'] if k['id']=='333'][0]")" "1"
+is "a campaign with no run known runs from its start"        "$(tj "[(k['run']['from'], k['run']['to'], k['run']['spend']) for k in d['adsNow']['campaigns'] if k['id']=='111'][0]")" "('2026-10-06 21:08:31', None, 1200000)"
 is "with no credit written, none is shown"                   "$(tj "d['adsNow']['credit']")" "None"
 sqlw "INSERT INTO va_meta (k, v) VALUES ('ads_credit', '{\"credit_micros\": 200000000, \"counts_from\": \"$D0\", \"expires\": \"2027-02-10\"}')"
 TJ=$(curl -s -H "Cookie: $FRESH" "$U/va/api/today")
 is "the credit shows what has been spent since it began"     "$(tj "(d['adsNow']['credit']['credit_micros'], d['adsNow']['credit']['spent_micros'])")" "(200000000, 1600000)"   # Loom's 1.20 and Paper Squadron's 0.40 today
 is "a send without the list leaves it as it was"             "$(apost "$ADS" "$AK" >/dev/null; sql "SELECT COUNT(*) FROM va_ads_campaign")" "3"
+apost "$(echo "$CAMPS" | python3 -c 'import json,sys; b=json.load(sys.stdin); [(k.pop("run_from", None), k.pop("run_to", None)) for k in b["campaigns"]]; print(json.dumps(b))')" "$AK" >/dev/null
+is "a list sent without the runs keeps the runs it had"      "$(sql "SELECT run_from FROM va_ads_campaign WHERE campaign_id = '333'")" "$RUNFROM"
 apost "$(echo "$CAMPS" | python3 -c 'import json,sys; b=json.load(sys.stdin); b["campaigns"]=b["campaigns"][:1]; print(json.dumps(b))')" "$AK" >/dev/null
 is "a campaign removed in Google Ads leaves the list"        "$(sql "SELECT group_concat(campaign_id) FROM va_ads_campaign")" "111"
 is "and the list says where it came from"                    "$(sql "SELECT json_extract(v, '\$.source') || '|' || json_extract(v, '\$.n') FROM va_meta WHERE k = 'ads_campaigns_last'")" "Google Ads script|1"

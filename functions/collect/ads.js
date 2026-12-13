@@ -17,6 +17,10 @@
  * Google's primary status, budget, target, start and end, countries, what it bids on, the app).
  * That list is complete, so it replaces va_ads_campaign as a whole; a send without it leaves the
  * table as it was. Added 12 December 2026, so the Today page shows which campaigns are on.
+ * Each campaign may carry its run (13 December 2026): `run_from`, when it was last switched on, and
+ * `run_to`, when that run was paused, from Google Ads' change history, so the Today page counts the
+ * spend and the paid players of the current run and not of the last seven days. A campaign sent
+ * without the `run_from` key keeps the run it had.
  *
  * The script proves itself with the secret VA_ADS_KEY, held by the Pages project
  * and by the script and nowhere else (never in this repository). Without the
@@ -115,18 +119,23 @@ export async function onRequestPost({ request, env }) {
   let campaigns = 0;
   if (camps) {
     const rowsC = [];
+    const before = new Map((await db.prepare("SELECT campaign_id, run_from, run_to FROM va_ads_campaign").all()).results
+      .map((r) => [r.campaign_id, r]));
     for (const k of camps) {
       const id = k && text(String(k.campaign_id || ""), 32);
       if (!id || !/^\d+$/.test(id)) { refused++; continue; }
       const micros = (v) => (num(v, 1e13) === null ? null : Math.round(num(v, 1e13)));
       rowsC.push(db.prepare(
         `INSERT INTO va_ads_campaign (campaign_id, campaign, status, primary_status, channel, bidding, target_micros,
-                                      budget_micros, start_at, end_at, geo_type, countries, goal, app_id, currency, updated)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)
+                                      budget_micros, start_at, end_at, geo_type, countries, goal, app_id, currency, updated,
+                                      run_from, run_to)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)
          ON CONFLICT (campaign_id) DO NOTHING`
       ).bind(id, text(k.campaign, 120), word(k.status), word(k.primary_status), word(k.channel), word(k.bidding),
         micros(k.target_micros), micros(k.budget_micros), stamp(k.start), stamp(k.end), word(k.geo_type),
-        codes(k.countries), text(k.goal, 120), text(k.app_id, 120), currency, now));
+        codes(k.countries), text(k.goal, 120), text(k.app_id, 120), currency, now,
+        ...("run_from" in k ? [stamp(k.run_from), stamp(k.run_to)]
+          : [(before.get(id) || {}).run_from || null, (before.get(id) || {}).run_to || null])));
     }
     writes.push(db.prepare("DELETE FROM va_ads_campaign"), ...rowsC);
     campaigns = rowsC.length;

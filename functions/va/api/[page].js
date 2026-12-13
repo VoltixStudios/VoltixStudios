@@ -482,23 +482,37 @@ function accountNow(ms = Date.now()) {
 const dayOfIso = (iso) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || "");
   return m ? Math.round((Date.UTC(+m[1], +m[2] - 1, +m[3]) - DAY0) / 86400000) : null; };
 
+/* 'YYYY-MM-DD HH:MM:SS' in the account's time (Madrid) as ms since 1970, or null. */
+function accountMs(text) {
+  const m = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2}):(\d{2})/.exec(text || "");
+  if (!m) return null;
+  const wall = Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]);
+  let ms = wall;
+  for (let i = 0; i < 2; i++) {   // Madrid's offset at that moment, settled in two steps across a clock change
+    const t = accountNow(ms).text, n = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2}):(\d{2})/.exec(t);
+    ms = wall - (Date.UTC(+n[1], +n[2] - 1, +n[3], +n[4], +n[5], +n[6]) - ms);
+  }
+  return ms;
+}
+const dayText = (day, end) => new Date(DAY0 + day * 86400000).toISOString().slice(0, 10) + (end ? " 23:59:59" : " 00:00:00");
+
 /* Google Ads as it stands (Sr. Orra, 12 December 2026: "dynamic, to see which campaigns are active"):
    every campaign from va_ads_campaign with whether it is on, paused or ended; its spend today and in
-   the last seven days and its conversions (first opens) from va_ads_day; the paid players VA counted
-   for its game in the last seven days; and the promotional credit (va_meta 'ads_credit', written by
-   ads.py va-push from its config) with what has been spent since it began to count. */
+   the last seven days from va_ads_day; its run (13 December 2026: "11 players, which only 3 have
+   played") - from when it was last switched on to now, its pause or its end date, with the spend,
+   the conversions (first opens) and the paid players VA counted for its game in that run alone; and
+   the promotional credit (va_meta 'ads_credit', written by ads.py va-push from its config) with what
+   has been spent since it began to count.
+   A run starts at run_from (Google Ads' change history, which keeps 30 days), else at the campaign's
+   start, else on its first day of spend; a paused campaign's ends at run_to, else at the end of its
+   last day of spend. A paid player is a new player of the game whose install came from Google Ads
+   and was first seen inside the run; one who clicked in an earlier run and opened the game in this
+   one counts in this one. */
 async function liveAds(c, T, players) {
-  const acct = accountNow(), AD = acct.day;
+  const acct = accountNow(), AD = acct.day, nowMs = Date.now();
   const list = await c.all(`SELECT * FROM va_ads_campaign ORDER BY campaign`);
-  const spend = await c.all(`
-    SELECT campaign_id, MAX(currency) AS currency,
-           SUM(CASE WHEN day = ${AD} THEN cost_micros ELSE 0 END) AS today,
-           SUM(cost_micros) AS week, SUM(conversions) AS conv
-    FROM va_ads_day WHERE day > ${AD - 7} GROUP BY campaign_id`);
-  const paid = await c.all(`
-    SELECT i.game, COUNT(*) AS n FROM ${players}
-      AND i.src_source = 'google-ads' AND COALESCE(i.mark, '') = '' AND i.first_seen >= ${DAY0 + (T - 6) * 86400000}
-    GROUP BY i.game`);
+  const days = await c.all(`SELECT campaign_id, day, MAX(currency) AS currency, SUM(cost_micros) AS cost,
+                                   SUM(conversions) AS conv FROM va_ads_day GROUP BY campaign_id, day`);
   const metaOf = async (k) => { const r = await c.one(`SELECT v FROM va_meta WHERE k = '${k}'`); return r.v ? JSON.parse(r.v) : null; };
   const settings = await metaOf("ads_campaigns_last"), credit = await metaOf("ads_credit");
   if (credit) {
@@ -507,18 +521,41 @@ async function liveAds(c, T, players) {
     credit.spent_micros = r.spent || 0;
   }
   const gameOf = (app) => Object.keys(GAMES).find((g) => GAMES[g].pkg === app) || null;
-  const campaigns = list.map((k) => {
-    const s = spend.find((x) => x.campaign_id === k.campaign_id) || {};
+  const shaped = list.map((k) => {
+    const mine = days.filter((x) => x.campaign_id === k.campaign_id);
+    const spentDays = mine.filter((x) => x.cost > 0).map((x) => x.day);
     const game = gameOf(k.app_id);
     const ended = !!(k.end_at && k.end_at < acct.text);
     const state = k.status === "PAUSED" ? "paused" : k.status !== "ENABLED" ? (k.status || "unknown").toLowerCase()
       : ended ? "ended" : "on";
-    return { id: k.campaign_id, name: k.campaign, game, state, primary: k.primary_status, budget: k.budget_micros,
-             target: k.target_micros, start: k.start_at, end: k.end_at, geoType: k.geo_type,
-             countries: k.countries ? k.countries.split(",") : [], goal: k.goal, currency: k.currency || s.currency || "EUR",
-             today: s.today || 0, week: s.week || 0, conv: s.conv || 0,
-             paid7: game ? ((paid.find((x) => x.game === game) || {}).n || 0) : null };
+    let from = k.run_from || k.start_at || (spentDays.length ? dayText(Math.min(...spentDays)) : null), to = null;
+    if (state === "ended") to = k.end_at;
+    else if (state !== "on") {
+      const lastSpend = spentDays.filter((d) => from === null || d >= dayOfIso(from));
+      to = k.run_to || (lastSpend.length ? dayText(Math.max(...lastSpend), true) : null);
+      if (!to) from = null;   // never ran that VA knows of
+    }
+    const run = from === null ? null : { from, to, fromMs: accountMs(from), toMs: to ? accountMs(to) : nowMs,
+      fromDay: dayOfIso(from), toDay: to ? dayOfIso(to) : AD };
+    const inRun = run ? mine.filter((x) => x.day >= run.fromDay && x.day <= run.toDay) : [];
+    return { k, game, state, run, mine,
+      spend: inRun.reduce((a, x) => a + (x.cost || 0), 0), conv: inRun.reduce((a, x) => a + (x.conv || 0), 0) };
   });
+  const firstMs = Math.min(...shaped.filter((x) => x.run && x.game).map((x) => x.run.fromMs), nowMs);
+  const paid = await c.all(`
+    SELECT i.game, i.first_seen FROM ${players}
+      AND i.src_source = 'google-ads' AND COALESCE(i.mark, '') = '' AND i.first_seen >= ${Math.floor(firstMs)}`);
+  const campaigns = shaped.map(({ k, game, state, run, mine, spend, conv }) => ({
+    id: k.campaign_id, name: k.campaign, game, state, primary: k.primary_status, budget: k.budget_micros,
+    target: k.target_micros, start: k.start_at, end: k.end_at, geoType: k.geo_type,
+    countries: k.countries ? k.countries.split(",") : [], goal: k.goal,
+    currency: k.currency || (mine.find((x) => x.currency) || {}).currency || "EUR",
+    today: mine.filter((x) => x.day === AD).reduce((a, x) => a + (x.cost || 0), 0),
+    week: mine.filter((x) => x.day > AD - 7).reduce((a, x) => a + (x.cost || 0), 0),
+    conv: mine.filter((x) => x.day > AD - 7).reduce((a, x) => a + (x.conv || 0), 0),
+    run: run ? { from: run.from, to: run.to, spend, conv,
+                 paid: game ? paid.filter((p) => p.game === game && p.first_seen >= run.fromMs && p.first_seen <= run.toMs).length : null }
+      : null }));
   const on = campaigns.filter((k) => k.state === "on");
   return { accountNow: acct.text, campaigns, on: on.length, daily: on.reduce((a, k) => a + (k.budget || 0), 0),
            today: campaigns.reduce((a, k) => a + k.today, 0), week: campaigns.reduce((a, k) => a + k.week, 0),

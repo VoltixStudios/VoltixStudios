@@ -881,20 +881,22 @@
   /* ---------- Google Ads as it stands (Sr. Orra, 12 December 2026: "dynamic, to see which campaigns
      are active") ----------
      Every campaign in the account: on, paused or ended, its budget and target, its end date, its
-     spend today and in the last seven days, the conversions it bids on (Firebase first opens), and
-     the paid players VA counted for its game. The list comes from Google Ads every hour and after
-     every change the studio's tool makes; the spend comes from the hourly script. */
+     spend today, and its run - from when it was last switched on to now, its pause or its end
+     (13 December 2026) - with the spend, the conversions it bids on (Firebase first opens) and the
+     paid players VA counted for its game in that run. The list comes from Google Ads every hour and
+     after every change the studio's tool makes; the spend comes from the hourly script. */
   const ADS_ORDER = { on: 0, ended: 1, paused: 2 };
   /* 'YYYY-MM-DD HH:MM:SS' in the account's time (Madrid) as "18 Dec 23:59". */
   const adsTime = (t) => { const m = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2})/.exec(t || "");
-    return m ? (+m[3]) + " " + MONTHS[+m[2] - 1] + (m[4] + m[5] === "2359" ? "" : " " + m[4] + ":" + m[5]) : ""; };
+    return m ? (+m[3]) + " " + MONTHS[+m[2] - 1] + (["2359", "0000"].includes(m[4] + m[5]) ? "" : " " + m[4] + ":" + m[5]) : ""; };
   const adsDay = (t) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(t || ""); return m ? (+m[3]) + " " + MONTHS[+m[2] - 1] + " " + m[1] : ""; };
   function adsState(k) {
     const google = k.primary && !["ELIGIBLE", "ENABLED", "PAUSED", "ENDED"].includes(k.primary)
       ? " · " + k.primary.toLowerCase().replace(/_/g, " ") : "";
-    if (k.state === "on") return "On" + (k.end ? " to " + adsTime(k.end) : "") + google;
-    if (k.state === "ended") return "Ended " + adsTime(k.end);
-    if (k.state === "paused") return "Paused";
+    const r = k.run;
+    if (k.state === "on") return "On" + (r ? " since " + adsTime(r.from) + "," : "") + (k.end ? " to " + adsTime(k.end) : "") + google;
+    if (k.state === "ended") return "Ended " + adsTime(k.end) + (r ? " · ran from " + adsTime(r.from) : "");
+    if (k.state === "paused") return "Paused" + (r ? " · ran " + adsTime(r.from) + " – " + adsTime(r.to) : "");
     return k.state;
   }
   function adsCard(a, adsLast) {
@@ -904,8 +906,8 @@
     const rows = list.map((k) => [
       (NAMES[k.game] || k.game || "?") + " · " + k.name, adsState(k),
       k.budget === null ? "–" : cur(k.budget, code) + " a day", k.target === null ? "–" : cur(k.target, code),
-      cur(k.today, code), cur(k.week, code), int(k.conv), k.paid7 === null ? "–" : int(k.paid7),
-      k.paid7 ? per(k.week, k.paid7, code) : "–"]);
+      cur(k.today, code), k.run ? cur(k.run.spend, code) : "–", k.run ? int(k.run.conv) : "–",
+      k.run && k.run.paid !== null ? int(k.run.paid) : "–", k.run && k.run.paid ? per(k.run.spend, k.run.paid, code) : "–"]);
     const cr = a.credit;
     const left = cr ? Math.max(0, cr.credit_micros - cr.spent_micros) : 0;
     const on = list.filter((k) => k.state === "on");
@@ -922,18 +924,20 @@
         ["Spent today", cur(a.today, code), "the account's day, Madrid time"],
         ["Last 7 days", cur(a.week, code), int(a.conv) + " conversions, Google"],
         cr ? ["Credit left", cur(left, code), "of " + cur(cr.credit_micros, code) + " · valid to " + adsDay(cr.expires)]
-          : ["Paid players, 7 days", int(sumBy(list, (k) => k.paid7)), "VA, from Google Ads"],
+          : ["Paid players, this run", int(sumBy(on, (k) => (k.run && k.run.paid) || 0)), "VA, campaigns on now"],
       ]),
       cr ? meter(Math.max(0, Math.min(1, cr.spent_micros / (cr.credit_micros || 1))),
         cur(cr.spent_micros, code) + " of the " + cur(cr.credit_micros, code) + " credit spent since " + adsDay(cr.counts_from) +
         ", " + cur(left, code) + " left") : null,
-      table(["Campaign", "State", "Budget", "Target", "Today", "7 days", "Conversions", "Paid players", "Per player"], rows),
+      table(["Campaign", "State", "Budget", "Target", "Today", "This run", "Conversions", "Paid players", "Per player"], rows),
       where ? h("p", { class: "small", style: { margin: 0 }, text: "Where the campaigns that are on run: " + where + "." }) : null,
-      h("p", { class: "small", style: { margin: 0 }, text: "Conversions, paid players and the cost per player cover the last seven days. " +
+      h("p", { class: "small", style: { margin: 0 }, text: "This run, conversions, paid players and the cost per player count only the " +
+        "campaign's current run: from when it was last switched on to now, to its pause or to its end date. " +
         "An \"On\" campaign stops by itself on its end date; a word after it is Google's own state, such as learning or limited. " +
         "Conversions are Google's count of what each campaign bids on: " +
-        "a Firebase first open since 11 December 2026. Paid players are VA's: new players of the game whose install came from " +
-        "Google Ads in the last seven days, without testers, robots or your phones. Spend is the account's own, in Madrid time." }));
+        "a Firebase first open since 11 December 2026; Google reports them hours late. Paid players are VA's: new players of the game " +
+        "whose install came from Google Ads and who first opened it during the run, without testers, robots or your phones; someone who " +
+        "clicked an advert in an earlier run and opens the game now counts in this one. Spend is the account's own, in Madrid time." }));
   }
 
   function meter(used, tip) {

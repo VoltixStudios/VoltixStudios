@@ -137,8 +137,14 @@ CREATE TABLE IF NOT EXISTS va_ads_campaign (
   goal           TEXT,                    -- what it bids on: FIREBASE_ANDROID_FIRST_OPEN, or a download
   app_id         TEXT,                    -- the Play package the campaign advertises
   currency       TEXT,
-  updated        INTEGER NOT NULL         -- ms
+  updated        INTEGER NOT NULL,        -- ms
+  run_from       TEXT,                    -- when it was last switched on, from Google Ads' change history
+                                          -- (30 days of it); NULL when that is older: start_at stands in
+  run_to         TEXT                     -- when that run was paused, for a paused campaign; NULL otherwise
 ) WITHOUT ROWID;
+-- One made before 13 December 2026 lacks the run; add it once, before deploying the code that writes it:
+--   ALTER TABLE va_ads_campaign ADD COLUMN run_from TEXT;
+--   ALTER TABLE va_ads_campaign ADD COLUMN run_to TEXT;
 
 -- Phones that may sign in with a fingerprint instead of the password and code:
 -- the public half of a key the phone keeps in its secure hardware, usable there

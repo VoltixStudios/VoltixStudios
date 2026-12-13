@@ -10,6 +10,10 @@
  * to an ad, which Google keeps as a secondary action. And, since 12 December 2026, every
  * campaign as it stands (on, paused, its budget, target, end date, countries and what it
  * bids on), so the Today page shows which campaigns are active even before they spend.
+ * Since 13 December 2026 each campaign also carries its run, from the account's change history:
+ * when it was last switched on and, if paused since, when; the Today page counts the spend and
+ * the paid players of that run alone. If the history cannot be read, the runs are left out and
+ * Voltix Analytics keeps the ones it had.
  *
  * It reads; it never changes a campaign. It sends nothing about any person.
  *
@@ -137,6 +141,32 @@ function readCampaigns() {
     while (g.hasNext()) { var y = g.next().geoTargetConstant; geo[y.resourceName] = y.countryCode || null; }
   }
   pairs.forEach(function (p) { if (byId[p[0]] && geo[p[1]]) byId[p[0]].countries.push(geo[p[1]]); });
+  /* Each campaign's run, from the change history (Google keeps 30 days of it). */
+  try {
+    var tz = AdsApp.currentAccount().getTimeZone(), runs = {};
+    var since = Utilities.formatDate(new Date(Date.now() - 29 * 86400000), tz, "yyyy-MM-dd");
+    var until = Utilities.formatDate(new Date(Date.now() + 86400000), tz, "yyyy-MM-dd");
+    var ch = AdsApp.search(
+      "SELECT change_event.change_date_time, change_event.changed_fields, change_event.new_resource, change_event.campaign " +
+      "FROM change_event WHERE change_event.change_date_time >= '" + since + "' AND change_event.change_date_time <= '" + until + "' " +
+      "AND change_event.change_resource_type = 'CAMPAIGN' ORDER BY change_event.change_date_time ASC LIMIT 10000");
+    while (ch.hasNext()) {
+      var e = ch.next().changeEvent, id = String(e.campaign || "").split("/").pop();
+      var f = e.changedFields, fields = typeof f === "string" ? f.split(",") : (f && f.paths) || [];
+      if (!byId[id] || fields.indexOf("status") < 0) continue;
+      var st = e.newResource && e.newResource.campaign ? e.newResource.campaign.status : null;
+      var when = String(e.changeDateTime || "").slice(0, 19);
+      if (st === "ENABLED") runs[id] = { from: when, paused: null };
+      else if (st === "PAUSED") (runs[id] = runs[id] || { from: null, paused: null }).paused = when;
+    }
+    out.forEach(function (k) {
+      var r = runs[k.campaign_id] || {};
+      k.run_from = r.from || null;
+      k.run_to = k.status === "PAUSED" ? r.paused || null : null;
+    });
+  } catch (e) {
+    Logger.log("The change history could not be read, the campaigns are sent without their runs: " + e);
+  }
   /* What each campaign bids on: the type of its conversion action (FIREBASE_ANDROID_FIRST_OPEN). */
   var types = {}, ca = AdsApp.search("SELECT conversion_action.resource_name, conversion_action.type FROM conversion_action");
   while (ca.hasNext()) { var z = ca.next().conversionAction; types[z.resourceName] = z.type; }

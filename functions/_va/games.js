@@ -25,6 +25,8 @@
  */
 
 const LOOM_EVENTS = [
+  // The first-session trace and the one-tap question (company brief of 17 December 2026).
+  "ftap", "ask_shown", "ask_answer",
   // sent since 16 September 2026, the same names GA4 receives
   "ad_privacy_opened", "app_hidden", "archive_opened", "coach_pointed", "coach_spoke",
   "consent_status", "day_opened", "demo_ended", "demo_shown", "extra_weave_taken",
@@ -62,6 +64,8 @@ const LOOM_EVENTS = [
 
 // AshenRise (codename sombra): ~/voltix_studios/Sombra/docs/ANALYTICS.md §3
 const SOMBRA_EVENTS = [
+  // The first-session trace and the one-tap question (company brief of 17 December 2026).
+  "ftap", "ask_shown", "ask_answer",
   // Sent since 10 November 2026 (the day's tasks) and refused until listed here (found 24 November 2026).
   "daily_task",
   // Rating, share and reminders (S-022 to S-025, 24 November 2026).
@@ -89,6 +93,8 @@ const SOMBRA_PROPS = [
 
 // Pocket Foundry: ~/voltix_studios/PocketFoundry/docs/ANALYTICS.md, "The events"
 const POCKETFOUNDRY_EVENTS = [
+  // The first-session trace and the one-tap question (company brief of 17 December 2026).
+  "ftap", "ask_shown", "ask_answer",
   "app_open", "app_hidden", "js_error", "consent_status", "save_issue", "install_source",
   "tutorial_begin", "first_session_step", "tutorial_complete",
   "level_start", "order_run", "level_end", "hint_used", "solution_used", "intro_seen",
@@ -178,6 +184,8 @@ const COREWARD_PROPS = [
 // Reef & Seek: ~/voltix_studios/ReefSeek/docs/ANALYTICS.md, "Events" (registered 14 November 2026).
 // level_end carries success and left as AshenRise's does, so wins, losses and reefs left count the same way.
 const REEFSEEK_EVENTS = [
+  // The first-session trace and the one-tap question (company brief of 17 December 2026).
+  "ftap", "ask_shown", "ask_answer",
   // In-app review and feedback rows (RS-036, 24 November 2026).
   "review_asked", "rate_opened", "feedback_opened",
   "app_open", "app_hidden", "js_error", "consent_status", "install_source",
@@ -189,6 +197,8 @@ const REEFSEEK_EVENTS = [
   "rewarded_ad_started", "rewarded_ad_completed", "interstitial_shown", "ad_paid",
   // the first day's steps and the reminders (ReefSeek RS-030, 17 November 2026)
   "first_session_step", "notify_asked", "notify_answer", "reminder_planned", "notif_open",
+  // a reef or the lesson left in the background, and Daily tapped before reef 2 (ReefSeek RS-043, 17 December 2026)
+  "level_hidden", "daily_locked",
 ];
 
 const REEFSEEK_PROPS = [
@@ -207,6 +217,10 @@ const LOOM_PROPS = [
 // 2026). The analytics module's own events (app_open, app_hidden, js_error, install_source) and every
 // A.ev() call in the game's index.html.
 const MATSURILIGHTS_EVENTS = [
+  // The first-session trace and the one-tap question (company brief of 17 December 2026).
+  "ftap", "ask_shown", "ask_answer",
+  // Each lesson step reached, so the lesson's own losses show (ML-049, 17 December 2026).
+  "lesson_step",
   "app_open", "app_hidden", "js_error", "install_source", "consent_status", "first_session_step",
   "lesson_start", "lesson_skip", "lesson_done",
   "level_start", "level_end", "daily_done", "hint", "share", "setting", "reset",

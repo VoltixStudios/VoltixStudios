@@ -82,6 +82,13 @@ The Worker ran them at 08:00 and 22:00 Spanish time until 18 November 2026, when
 Sr. Orra had the schedule removed; it now has no cron trigger and no address, so
 nothing calls it.
 
+**The free allowance is the account's, not the database's.** D1 gives the whole Cloudflare
+account 5 million rows read and 100,000 rows written a day, renewed at midnight UTC. When it
+runs out, `/collect` and `/play` answer 503 until then. On 22 December 2026 eight refreshes
+used it up. A run now reads through the (game, day) indexes, writes only rows that differ, and
+deletes and rewrites days only when a mark or a deletion requires it. Each run records what it
+used in `va_meta`, key `nightly_last`: `rows_read`, `rows_written` and `whole`.
+
 1. Put the database's id into `workers/va-nightly/wrangler.jsonc` (`database_id`).
    It is shown under Storage & Databases → D1 → va, or by `npx wrangler d1 list`.
    It is not a secret.
@@ -155,9 +162,10 @@ and those installs used to count as players: in the first week of Loom's climb, 
 above level 2 was his. The nightly Worker's `OWN_RULE` now marks any install in Spain with one
 of those two models as his (`va_install.own = 1`), the first time it sees it, so a reinstall or
 a new title needs no list of install ids. His release builds then count under a build of their
-own, `own`, in every summary table, and a change in the set of marked phones makes that run
-rebuild every day the raw batches still hold, so old days move too. His debug builds stay
-under Tests.
+own, `own`, in every summary table. When the mark changes on an install that was already
+counted, that run rebuilds every day the raw batches still hold, so old days move too; a new
+install on one of his phones is marked before it is first counted and needs no rebuild (since
+22 December 2026). His debug builds stay under Tests.
 
 The dashboard's **My phones** button (beside Refresh now) decides whether Players includes
 them: out by default, in when it is lit, remembered in the browser. It also governs the Today

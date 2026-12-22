@@ -27,6 +27,12 @@ import { SHOWN, GAMES } from "../../_va/games.js";
 import { vaDay, DAY0 } from "../../_va/lib.js";
 import { CAMPAIGNS } from "../../_va/campaigns.js";
 
+/* Every game with a batch, by the index on (game, day): a question about a day then reads that day,
+   and not every batch stored (22 December 2026; the free allowance is the whole account's). */
+const BATCH_GAMES = `WITH RECURSIVE games(name) AS (SELECT MIN(game) FROM va_batch UNION ALL
+      SELECT (SELECT MIN(t.game) FROM va_batch t WHERE t.game > games.name) FROM games WHERE games.name IS NOT NULL)
+      `;
+
 const RANGES = [7, 30, 90];
 /* release: players. debug: the studio's phones, emulators and Google's test robots. lab: the
    private lab's playtests (Pocket Foundry). web: a public web copy. all: every build together.
@@ -324,7 +330,7 @@ const PAGES = {
     const intake = await c.all(`SELECT day, COUNT(*) AS batches, SUM(n) AS kept, SUM(refused) AS refused FROM va_batch
                                 WHERE game = ${c.G} AND day BETWEEN ${from} AND ${c.T} GROUP BY day ORDER BY day`);
     /* The free plan's limit is the database's, shared by every game: today's batches across all of them. */
-    const allToday = await c.one(`SELECT COUNT(*) AS batches FROM va_batch WHERE day = ${c.T}`);
+    const allToday = await c.one(`${BATCH_GAMES}SELECT COUNT(*) AS batches FROM games CROSS JOIN va_batch b ON b.game = games.name AND b.day = ${c.T}`);
     const nightly = await c.one(`SELECT v FROM va_meta WHERE k = 'nightly_last'`);
     const logins = await c.one(`SELECT SUM(ok = 0) AS failed, SUM(ok = 1) AS ok FROM va_login`);
     const deleted = await c.one(`SELECT SUM(n) AS n FROM va_deleted WHERE game = ${c.G} AND day BETWEEN ${c.F} AND ${c.T}`);
@@ -358,7 +364,7 @@ const PAGES = {
       WHERE b.day BETWEEN ${T - 1} AND ${T} AND COALESCE(i.tester, 0) = 0 AND NOT ${ROBOT}${OWN}
         AND EXISTS (SELECT 1 FROM json_each(b.events) e WHERE ${REL})
       GROUP BY b.game`);
-    const last = await c.all(`SELECT game, MAX(received) AS at FROM va_batch WHERE day >= ${T - 7} GROUP BY game`);
+    const last = await c.all(`${BATCH_GAMES}SELECT b.game, MAX(b.received) AS at FROM games CROSS JOIN va_batch b ON b.game = games.name AND b.day >= ${T - 7} GROUP BY b.game`);
     const camp = CAMPAIGNS.filter((k) => vaDay(Date.parse(k.start)) <= T);
     const inList = (k) => k.countries.map((x) => `'${x.replace(/[^A-Z]/g, "")}'`).join(",");
     const fresh = await c.all(`

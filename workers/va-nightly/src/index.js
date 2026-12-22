@@ -18,10 +18,18 @@
  * CATCH_UP days). Then it deletes raw batches older than KEEP_DAYS.
  *
  * All the work is SQL run inside D1 (json_each over each batch's events), so
- * the Worker's own CPU time stays far under the free plan's limit. What it
- * costs in D1 rows written is the summaries for four days, deleted and
- * written again: at a thousand players a day, roughly 30,000 rows a run, so
- * 60,000 a day, under the free daily allowance of 100,000; at Loom's size today, a few hundred.
+ * the Worker's own CPU time stays far under the free plan's limit.
+ *
+ * What it costs in D1 rows (22 December 2026). The free allowance, 5 million rows read and
+ * 100,000 written a day, belongs to the whole Cloudflare account, not to this database: on
+ * that day eight runs used it up, and the collector and the games' rankings answered 503
+ * until midnight UTC. Since then:
+ *   - every statement finds its days through an index (gamesOf below), where each of the 29
+ *     used to read every batch stored;
+ *   - the 25 splits of va_event_day are one pass and not 25;
+ *   - an ordinary run writes only the rows that changed. It deletes and writes everything
+ *     again only when something already summarised may have to disappear: a phone's mark
+ *     changed, or a player asked for a deletion ("whole" below).
  *
  * VA_BACKFILL_DAYS (a variable, not a secret) widens the window once: set it
  * for the first run after deployment, or after a change to these summaries,
@@ -57,10 +65,19 @@ export const vaDay = (ms) => Math.floor((ms - DAY0) / 86400000);
    pre-launch robots never appear among the players, and a release build on one of
    Sr. Orra's own phones (va_install.own) counts as 'own', which the dashboard leaves
    out of Players unless its "My phones" switch is on. */
-const EV = `ev AS (
+/* Every game in a table, one index step each: SQLite then goes straight to (game, day), so no
+   index on the day alone is needed and the collector writes nothing more for it. */
+const gamesOf = (table) => `games(name) AS (
+  SELECT MIN(game) FROM ${table}
+  UNION ALL
+  SELECT (SELECT MIN(t.game) FROM ${table} t WHERE t.game > games.name) FROM games WHERE games.name IS NOT NULL
+)`;
+const IN_GAMES = "game IN (SELECT name FROM games WHERE name IS NOT NULL)";
+
+/* The install's marks are read once for each batch, not once for each event. */
+const EVENTS = `ev AS (
   SELECT b.game, b.install, b.platform, b.country, b.vc,
-         CASE (SELECT CASE WHEN i.tester = 1 THEN 'debug' WHEN i.own = 1 THEN 'own' END
-               FROM va_install i WHERE i.game = b.game AND i.install = b.install)
+         CASE CASE WHEN i.tester = 1 THEN 'debug' WHEN i.own = 1 THEN 'own' END
               WHEN 'debug' THEN 'debug'
               WHEN 'own' THEN CASE WHEN COALESCE(json_extract(e.value, '$.x.build'), 'release') = 'release'
                                    THEN 'own' ELSE json_extract(e.value, '$.x.build') END
@@ -70,9 +87,13 @@ const EV = `ev AS (
          json_extract(e.value, '$.s') AS s,
          COALESCE(json_extract(e.value, '$.d'), b.day) AS d,
          e.value AS v
-  FROM va_batch b, json_each(b.events) e
-  WHERE b.day >= ?1
+  FROM games
+       CROSS JOIN va_batch b ON b.game = games.name AND b.day >= ?1
+       LEFT JOIN va_install i ON i.game = b.game AND i.install = b.install
+       CROSS JOIN json_each(b.events) e
 )`;
+const EV = `RECURSIVE ${gamesOf("va_batch")}, ${EVENTS}`;
+const EV_ONE = `games(name) AS (SELECT ?2), ${EVENTS}`;     // one game's events
 
 const X = (k) => `json_extract(v, '$.x.${k}')`;
 
@@ -83,12 +104,21 @@ const X = (k) => `json_extract(v, '$.x.${k}')`;
    only from 48, never twice. */
 const J = "(game = 'loom' AND COALESCE(vc, 0) >= 48)";
 
-export function statements(from) {
-  const s = [];
+/* Written only when something in the row is different. */
+const upsert = (table, key, cols) => `ON CONFLICT (${key}) DO UPDATE SET ${cols.map((c) => `${c} = excluded.${c}`).join(", ")}
+    WHERE ${cols.map((c) => `${table}.${c} IS NOT excluded.${c}`).join(" OR ")}`;
 
-  s.push(["DELETE FROM va_session WHERE day >= ?1", [from]]);
+/* `whole`: delete the window's rows first. Without it nothing is deleted, which is right while
+   batches are only ever added: a count can grow and a row can appear, but none can go. */
+export function statements(from, whole, games) {
+  const s = [];
+  const clear = (table, day) => {
+    if (whole) s.push([`WITH RECURSIVE ${gamesOf(table)} DELETE FROM ${table} WHERE ${IN_GAMES} AND ${day} >= ?1`, [from]]);
+  };
+
+  clear("va_session", "day");
   s.push([`WITH ${EV}
-    INSERT OR REPLACE INTO va_session (game, install, session, day, start_ms, end_ms, events, seconds, cause, tz_offset, build)
+    INSERT INTO va_session (game, install, session, day, start_ms, end_ms, events, seconds, cause, tz_offset, build)
     SELECT game, install, s, MIN(d), MIN(t), MAX(t), COUNT(*),
            CAST(SUM(COALESCE(${X("engagement_time_msec")}, 0)) / 1000 AS INTEGER),
            MAX(CASE WHEN n = 'app_open' THEN ${X("cause")} END),
@@ -96,9 +126,11 @@ export function statements(from) {
            MAX(bld)
     FROM ev WHERE s IS NOT NULL
     GROUP BY game, install, s
-    HAVING MIN(d) >= ?1`, [from]]);
+    HAVING MIN(d) >= ?1
+    ${upsert("va_session", "game, install, session",
+             ["day", "start_ms", "end_ms", "events", "seconds", "cause", "tz_offset", "build"])}`, [from]]);
 
-  s.push(["DELETE FROM va_daily_user WHERE day >= ?1", [from]]);
+  clear("va_daily_user", "day");
   s.push([`WITH ${EV}
     INSERT INTO va_daily_user (game, install, day, platform, build, vc, country, events, sessions, seconds,
                                wins, losses, left_, hints, ads, ad_micros, streak, payer)
@@ -117,18 +149,23 @@ export function statements(from) {
            MAX(json_extract(v, '$.u.streak')),
            MAX(json_extract(v, '$.u.payer'))
     FROM ev WHERE d >= ?1
-    GROUP BY game, install, d`, [from]]);
+    GROUP BY game, install, d
+    ${upsert("va_daily_user", "game, install, day",
+             ["platform", "build", "vc", "country", "events", "sessions", "seconds",
+              "wins", "losses", "left_", "hints", "ads", "ad_micros", "streak", "payer"])}`, [from]]);
   /* Revenue counts only what Google signed (va_purchase.verified), on the day it was bought. */
-  s.push([`UPDATE va_daily_user SET rev_micros = COALESCE((
+  const REV = `COALESCE((
       SELECT SUM(p.price_micros) FROM va_purchase p
       WHERE p.game = va_daily_user.game AND p.install = va_daily_user.install AND p.verified = 1
         AND p.price_micros IS NOT NULL AND p.purchase_time IS NOT NULL
-        AND CAST((p.purchase_time - ${DAY0}) / 86400000 AS INTEGER) = va_daily_user.day), 0)
-    WHERE day >= ?1`, [from]]);
+        AND CAST((p.purchase_time - ${DAY0}) / 86400000 AS INTEGER) = va_daily_user.day), 0)`;
+  s.push([`WITH RECURSIVE ${gamesOf("va_daily_user")}
+    UPDATE va_daily_user SET rev_micros = ${REV}
+    WHERE ${IN_GAMES} AND day >= ?1 AND rev_micros IS NOT ${REV}`, [from]]);
 
-  s.push(["DELETE FROM va_day_result WHERE played >= ?1", [from]]);
+  clear("va_day_result", "played");
   s.push([`WITH ${EV}
-    INSERT OR REPLACE INTO va_day_result (game, install, puzzle, loom, played, result, tries, seconds, hints, archive)
+    INSERT INTO va_day_result (game, install, puzzle, loom, played, result, tries, seconds, hints, archive)
     SELECT game, install, puzzle, loom, d, result, tries, seconds, hints, archive FROM (
       SELECT game, install, d, ${X("day_number")} AS puzzle, COALESCE(${X("loom")}, '') AS loom,
              ${X("result")} AS result, ${X("tries")} AS tries, ${X("seconds")} AS seconds,
@@ -136,20 +173,25 @@ export function statements(from) {
              ROW_NUMBER() OVER (PARTITION BY game, install, ${X("day_number")}, COALESCE(${X("loom")}, '')
                                 ORDER BY CASE WHEN ${X("result")} = 'left' THEN 0 ELSE 1 END DESC, t DESC) AS rn
       FROM ev WHERE n = 'day_result' AND d >= ?1 AND ${X("day_number")} IS NOT NULL AND ${X("result")} IS NOT NULL
-    ) WHERE rn = 1`, [from]]);
+    ) WHERE rn = 1
+    ${upsert("va_day_result", "game, install, puzzle, loom",
+             ["played", "result", "tries", "seconds", "hints", "archive"])}`, [from]]);
 
-  s.push(["DELETE FROM va_event_day WHERE day >= ?1", [from]]);
+  const COUNTED = upsert("va_event_day", "game, day, build, name, dim, value", ["events", "players"]);
+  clear("va_event_day", "day");
   s.push([`WITH ${EV}
     INSERT INTO va_event_day (game, day, build, name, dim, value, events, players)
     SELECT game, d, bld, n, '', '', COUNT(*), COUNT(DISTINCT install)
-    FROM ev WHERE d >= ?1 GROUP BY game, d, bld, n`, [from]]);
-  for (const dim of DIMS) {
-    s.push([`WITH ${EV}
-      INSERT INTO va_event_day (game, day, build, name, dim, value, events, players)
-      SELECT game, d, bld, n, '${dim}', CAST(${X(dim)} AS TEXT), COUNT(*), COUNT(DISTINCT install)
-      FROM ev WHERE d >= ?1 AND ${X(dim)} IS NOT NULL
-      GROUP BY game, d, bld, n, CAST(${X(dim)} AS TEXT)`, [from]]);
-  }
+    FROM ev WHERE d >= ?1 GROUP BY game, d, bld, n
+    ${COUNTED}`, [from]]);
+  /* The heaviest statement, so it runs one game at a time: other requests get in between. */
+  for (const game of games) s.push([`WITH ${EV_ONE}
+    INSERT INTO va_event_day (game, day, build, name, dim, value, events, players)
+    SELECT ev.game, ev.d, ev.bld, ev.n, k.key, CAST(k.value AS TEXT), COUNT(*), COUNT(DISTINCT ev.install)
+    FROM ev CROSS JOIN json_each(ev.v, '$.x') k
+    WHERE ev.d >= ?1 AND k.key IN (${DIMS.map((dim) => `'${dim}'`).join(", ")}) AND k.value IS NOT NULL
+    GROUP BY ev.game, ev.d, ev.bld, ev.n, k.key, CAST(k.value AS TEXT)
+    ${COUNTED}`, [from, game]]);
   return s;
 }
 
@@ -167,10 +209,10 @@ export function statements(from) {
    the model or that WebView. All three together would miss Paper Squadron's,
    which reports no WebView. */
 const ROBOT_SCREENS = "'288x448','448x288','480x288','288x480'";
-const TESTER_RULE = "UPDATE va_install SET tester = 1 WHERE tester IS NULL AND (" +
+const ROBOT = "(tester IS NULL AND (" +
   "dev_model LIKE 'Google sdk_gphone%' OR " +
   "(dev_screen IN (" + ROBOT_SCREENS + ") AND " +
-  "(dev_model IN ('OnePlus OnePlus8Pro', 'HUAWEI HRY-LX1T') OR dev_webview = '90.0.4430.210')))";
+  "(dev_model IN ('OnePlus OnePlus8Pro', 'HUAWEI HRY-LX1T') OR dev_webview = '90.0.4430.210'))))";
 
 /* Sr. Orra's own phones (6 November 2026): a Galaxy S21 Ultra (SM-G998B) and a
    Galaxy A33 (SM-A336B), both in Spain. Every install of any game on them is
@@ -179,13 +221,22 @@ const TESTER_RULE = "UPDATE va_install SET tester = 1 WHERE tester IS NULL AND (
    almost every Spanish install so far has been his, but a stranger in Spain with
    either phone would be caught too: setting `own = 0` on that install by hand
    keeps the rule off it for good, as `tester` works. */
-const OWN_RULE = "UPDATE va_install SET own = 1 WHERE own IS NULL AND country = 'ES' AND " +
-  "dev_model IN ('samsung SM-G998B', 'samsung SM-A336B')";
+const HIS = "(own IS NULL AND country = 'ES' AND dev_model IN ('samsung SM-G998B', 'samsung SM-A336B'))";
 /* The marked set as one string. When it differs from the one the last summary
    saw (a phone marked or unmarked, by the rule or by hand), the summary rebuilds
-   every day the raw batches still hold, so old days move to or from 'own' too. */
-const OWN_SET = "SELECT COUNT(*) || ':' || COALESCE(GROUP_CONCAT(k, ','), '') AS v FROM " +
-  "(SELECT game || '/' || install AS k FROM va_install WHERE own = 1 ORDER BY k)";
+   every day the raw batches still hold, so old days move to or from 'own' too.
+   An install first heard from after the last summary (?1) has no day to move, so it is left
+   out of the comparison (`old`): until 22 December 2026 every new test build on one of his
+   phones rebuilt ninety days. `testers` is the same idea for tester = 1, whoever set it, as a
+   count and a sum. `raced` counts marked installs that arrived while the last summary ran
+   (?1 to ?2), which it may have counted as players. */
+const MARKS = "SELECT " +
+  "SUM(own = 1) || ':' || COALESCE(GROUP_CONCAT(CASE WHEN own = 1 THEN k END, ','), '') AS own_all, " +
+  "SUM(own = 1 AND first_seen < ?1) || ':' || COALESCE(GROUP_CONCAT(CASE WHEN own = 1 AND first_seen < ?1 THEN k END, ','), '') AS own_old, " +
+  "SUM(tester = 1 AND first_seen < ?1) || ':' || SUM(CASE WHEN tester = 1 AND first_seen < ?1 THEN first_seen ELSE 0 END) AS testers_old, " +
+  "SUM(tester = 1 AND first_seen < ?3) || ':' || SUM(CASE WHEN tester = 1 AND first_seen < ?3 THEN first_seen ELSE 0 END) AS testers_now, " +
+  "SUM((COALESCE(tester, 0) = 1 OR COALESCE(own, 0) = 1) AND first_seen >= ?1 AND first_seen <= ?2) AS raced " +
+  "FROM (SELECT game || '/' || install AS k, tester, own, first_seen FROM va_install ORDER BY game, install)";
 
 /* Closed testers (Sr. Orra, 11 December 2026: "always 12 or more closed testers are counted
    as production players, and should not"). Google Play makes every new title run a closed test
@@ -217,26 +268,47 @@ export const TESTER_MARKS = { CLOSED, NODEV, UNMARK, MARK };
 /* `source` says who asked: the schedule, or the dashboard's Refresh now button. */
 export async function nightly(env, now = Date.now(), source = "schedule") {
   const db = env.VA;
-  await db.prepare(TESTER_RULE).run();
-  await db.prepare(OWN_RULE).run();
-  /* The earliest first day among installs whose mark is about to change, read before changing it. */
-  const moved = await db.prepare(`SELECT MIN(${FD}) AS fd, COUNT(*) AS n FROM va_install
-                                  WHERE ${UNMARK} OR ${MARK(CLOSED)} OR ${MARK(NODEV)}`).first();
-  await db.prepare(`UPDATE va_install SET tester = NULL, mark = NULL WHERE ${UNMARK}`).run();
-  await db.prepare(`UPDATE va_install SET tester = 1, mark = 'closed-test' WHERE ${MARK(CLOSED)}`).run();
-  await db.prepare(`UPDATE va_install SET tester = 1, mark = 'no-device' WHERE ${MARK(NODEV)}`).run();
-  const own = ((await db.prepare(OWN_SET).first()) || {}).v || "0:";
-  const seen = ((await db.prepare("SELECT v FROM va_meta WHERE k = 'own_set'").first()) || {}).v || "0:";
-  const last = JSON.parse(((await db.prepare("SELECT v FROM va_meta WHERE k = 'nightly_last'").first()) || {}).v || "{}");
+  const meta = {};
+  for (const r of (await db.prepare("SELECT k, v FROM va_meta WHERE k IN ('own_set', 'nightly_last')").all()).results) meta[r.k] = r.v;
+  const seen = meta.own_set || "0:";
+  const last = JSON.parse(meta.nightly_last || "{}");
+  const lastAt = Date.parse(last.at || "") || 0;
+  /* What each rule would change, in one reading of the installs, and then only the updates that
+     have something to do. `fd` is the earliest first day among installs whose mark is about to
+     change and which an earlier summary has already counted. */
+  const count = () => db.prepare(`SELECT COALESCE(SUM(${ROBOT}), 0) AS robots, COALESCE(SUM(${HIS}), 0) AS his,
+      COALESCE(SUM(${UNMARK}), 0) AS unmark, COALESCE(SUM(${MARK(CLOSED)}), 0) AS closed, COALESCE(SUM(${MARK(NODEV)}), 0) AS nodev,
+      COALESCE(SUM(${UNMARK} OR ${MARK(CLOSED)} OR ${MARK(NODEV)}), 0) AS n,
+      MIN(CASE WHEN first_seen < ?1 AND (${UNMARK} OR ${MARK(CLOSED)} OR ${MARK(NODEV)}) THEN ${FD} END) AS fd
+    FROM va_install`).bind(lastAt).first();
+  let moved = await count();
+  if (moved && (moved.robots || moved.his)) {
+    if (moved.robots) await db.prepare(`UPDATE va_install SET tester = 1 WHERE ${ROBOT}`).run();
+    if (moved.his) await db.prepare(`UPDATE va_install SET own = 1 WHERE ${HIS}`).run();
+    moved = await count();
+  }
+  if (moved && moved.unmark) await db.prepare(`UPDATE va_install SET tester = NULL, mark = NULL WHERE ${UNMARK}`).run();
+  /* An install that lost one mark may earn the other, so both are tried after any change. */
+  if (moved && moved.n) {
+    await db.prepare(`UPDATE va_install SET tester = 1, mark = 'closed-test' WHERE ${MARK(CLOSED)}`).run();
+    await db.prepare(`UPDATE va_install SET tester = 1, mark = 'no-device' WHERE ${MARK(NODEV)}`).run();
+  }
+  const marks = (await db.prepare(MARKS).bind(lastAt, lastAt + (last.ms || 0) + 60000, now).first()) || {};
+  const deleted = ((await db.prepare("SELECT COALESCE(SUM(n), 0) AS n FROM va_deleted").first()) || {}).n || 0;
+  const own = marks.own_all || "0:";
+  const ownMoved = (marks.own_old || "0:") !== seen;
   const today = vaDay(now);
   const back = parseInt(env.VA_BACKFILL_DAYS || "", 10);
-  const redo = own !== seen ? KEEP_DAYS : (Number.isFinite(back) && back > REDO ? back : REDO);
+  const redo = ownMoved ? KEEP_DAYS : (Number.isFinite(back) && back > REDO ? back : REDO);
   let from = today - redo;
   /* Catch up: since the schedule became weekly (11 December 2026), a week can pass with no run,
      and a day outside every run's window would never be summarised. So every day from the last
      run's own window on is done again, and every day an install whose mark changed has played. */
   if (Number.isFinite(last.today)) from = Math.min(from, Math.max(last.today - REDO, today - CATCH_UP));
-  if (moved && moved.n > 0 && moved.fd !== null) from = Math.min(from, Math.max(moved.fd, today - CATCH_UP));
+  if (moved && moved.fd !== null) from = Math.min(from, Math.max(moved.fd, today - CATCH_UP));
+  /* Something already summarised may have to go: delete the window and write it again. */
+  const whole = ownMoved || last.testers === undefined || last.testers !== marks.testers_old ||
+                last.deleted !== deleted || marks.raced > 0;
   const started = Date.now();
   /* One statement at a time, not one batch. A D1 batch is a single transaction, and this
      one held the database for about five seconds (4,782 ms on 20 November 2026), while the
@@ -244,11 +316,17 @@ export async function nightly(env, now = Date.now(), source = "schedule") {
      "D1 DB is overloaded". Each statement alone takes a fifth of a second at most, so other
      requests get in between. A run cut off half-way leaves some summary days empty until
      the next Refresh now, which rebuilds them. */
-  for (const [sql, args] of statements(from)) await db.prepare(sql).bind(...args).run();
-  const purged = await db.prepare("DELETE FROM va_batch WHERE day < ?").bind(today - KEEP_DAYS).run();
+  const games = (await db.prepare(`WITH RECURSIVE ${gamesOf("va_batch")} SELECT name FROM games WHERE name IS NOT NULL`).all())
+    .results.map((r) => r.name);
+  const cost = { read: 0, written: 0 };
+  const add = (r) => { cost.read += (r && r.meta && r.meta.rows_read) || 0; cost.written += (r && r.meta && r.meta.rows_written) || 0; return r; };
+  for (const [sql, args] of statements(from, whole, games)) add(await db.prepare(sql).bind(...args).run());
+  const purged = add(await db.prepare(`WITH RECURSIVE ${gamesOf("va_batch")} DELETE FROM va_batch WHERE ${IN_GAMES} AND day < ?1`)
+    .bind(today - KEEP_DAYS).run());
   const note = { at: new Date(now).toISOString(), source, from, today, ms: Date.now() - started,
                  purged: (purged.meta && purged.meta.changes) || 0, own: parseInt(own, 10) || 0,
-                 marks_changed: (moved && moved.n) || 0 };
+                 marks_changed: (moved && moved.n) || 0,
+                 whole: whole ? 1 : 0, testers: marks.testers_now, deleted, rows_read: cost.read, rows_written: cost.written };
   await db.batch([
     db.prepare("INSERT INTO va_meta (k, v) VALUES ('nightly_last', ?) ON CONFLICT (k) DO UPDATE SET v = excluded.v")
       .bind(JSON.stringify(note)),

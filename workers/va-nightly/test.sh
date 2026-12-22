@@ -95,19 +95,23 @@ c.commit()
 print(T)
 PY
 
-PORT=$(( 8800 + RANDOM % 900 ))
-start () {   # start <backfill days or empty>; a fresh port each time, so a stale process cannot answer
-  PORT=$((PORT + 1))
+start () {   # start <backfill days or empty>; a free port each time, so no other process can answer
+  PORT=$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
   [ -n "$1" ] && echo "VA_BACKFILL_DAYS=$1" > .dev.vars || rm -f .dev.vars
   setsid npx --yes wrangler dev --test-scheduled --port "$PORT" > dev.log 2>&1 &
   DEV=$!
+  local before; before=$(sql "SELECT v FROM va_meta WHERE k='nightly_last'")
   for _ in $(seq 1 60); do curl -s -o /dev/null "localhost:$PORT/__scheduled" && break; sleep 1; done
+  settle "$before"      # that first call ran the summary, and its answer comes before the run ends
+}
+settle () {  # waits until the run that followed the note given has written its own
+  for _ in $(seq 1 120); do [ "$(sql "SELECT v FROM va_meta WHERE k='nightly_last'")" != "$1" ] && return; sleep 0.25; done
 }
 stop () { kill -9 -- -$DEV 2>/dev/null; wait $DEV 2>/dev/null; sleep 1; }   # the whole group: npx, wrangler and workerd
 fire () {    # fires the cron and waits for va_meta to say it ran
   local before; before=$(sql "SELECT v FROM va_meta WHERE k='nightly_last'")
   curl -s "localhost:$PORT/__scheduled?cron=10+2+*+*+*" >/dev/null
-  for _ in $(seq 1 60); do [ "$(sql "SELECT v FROM va_meta WHERE k='nightly_last'")" != "$before" ] && return; sleep 0.5; done
+  settle "$before"
 }
 sql () { python3 -c 'import sqlite3,sys; r=sqlite3.connect(sys.argv[1]).execute(sys.argv[2]).fetchall(); print("|".join(str(c) for row in r for c in row))' "$DB" "$1"; }
 trap 'stop; rm -rf "$WORK"' EXIT
@@ -255,6 +259,30 @@ is "a changed mark goes back at most CATCH_UP days"   "$(sql "SELECT json_extrac
 python3 -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute(sys.argv[2]); c.commit()' "$DB" "UPDATE va_meta SET v = json_set(v, '\$.today', $((T-10))) WHERE k='nightly_last'"
 fire
 is "a week without a run is caught up"                "$(sql "SELECT json_extract(v,'\$.from') FROM va_meta WHERE k='nightly_last'")" "$((T-13))"
+
+echo "The daily allowance (22 December 2026)"
+note () { sql "SELECT json_extract(v,'\$.$1') FROM va_meta WHERE k='nightly_last'"; }
+fire
+is "nothing has changed: no day is deleted and rewritten" "$(note whole)" "0"
+is "and almost nothing is written"                   "$([ "$(note rows_written)" -le 10 ] && echo yes || note rows_written)" "yes"
+python3 - "$DB" <<'PY'
+import json, sqlite3, sys, time
+DAY0 = 1767225600000
+now = int(time.time() * 1000)
+T = (now - DAY0) // 86400000
+c = sqlite3.connect(sys.argv[1])
+iid = "k1k1k1k1-0000-0000-0000-000000000022"      # his A33 in Spain, a title installed again after the last run
+c.execute("INSERT INTO va_install (game, install, platform, first_seen, first_day, last_seen, vc_first, dev_model, country) "
+          "VALUES ('matsurilights', ?, 'app', ?, ?, ?, 10, 'samsung SM-A336B', 'ES')", (iid, now + 90000, T, now + 90000))   # past the minute in which a run treats an arrival as raced
+e = {"n": "app_open", "t": now, "s": str(T), "d": T, "x": {"cause": "launcher", "build": "release"}, "u": {}}
+c.execute("INSERT INTO va_batch (game, install, platform, vc, day, received, country, n, refused, events) VALUES ('matsurilights',?,'app',10,?,?,'ES',1,0,?)",
+          (iid, T, now, json.dumps([e])))
+c.commit()
+PY
+fire
+is "a new install on his phone is marked"            "$(sql "SELECT own FROM va_install WHERE install LIKE 'k1k1%'")" "1"
+is "and does not rebuild the days already counted"   "$(note whole)|$([ "$(note from)" -ge $((T-14)) ] && echo recent || note from)" "0|recent"
+is "its day is counted as his, not a player's"       "$(sql "SELECT build FROM va_daily_user WHERE install LIKE 'k1k1%'")" "own"
 stop
 
 echo

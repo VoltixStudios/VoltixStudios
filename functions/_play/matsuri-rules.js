@@ -9,8 +9,9 @@ function rng(seed){var a=seed>>>0;return function(){a|=0;a=a+0x6D2B79F5|0;var t=
 function hash(s){var h=2166136261,i;for(i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,16777619);}return h>>>0;}
 // A courtyard is {w,h,g:[rows]}: '.' a tile, '#' a hedge, '0'..'4' a hedge with a number.
 function parse(p){
-  var w=p.w,h=p.h,n=w*h,wall=new Uint8Array(n),num=new Int8Array(n),see=[],adj=[],i,x,y,k,ch,s,a;
-  for(i=0;i<n;i++){ch=p.g[(i/w)|0].charAt(i%w);num[i]=-1;if(ch!=='.'){wall[i]=1;if(ch!=='#')num[i]=+ch;}}
+  // ' ' is outside a shaped courtyard (ML-052): not drawn, and it stops the light as a hedge does, with no number
+  var w=p.w,h=p.h,n=w*h,wall=new Uint8Array(n),num=new Int8Array(n),out=new Uint8Array(n),see=[],adj=[],i,x,y,k,ch,s,a;
+  for(i=0;i<n;i++){ch=p.g[(i/w)|0].charAt(i%w);num[i]=-1;if(ch!=='.'){wall[i]=1;if(ch===' ')out[i]=1;else if(ch!=='#')num[i]=+ch;}}
   for(i=0;i<n;i++){
     s=[];a=[];x=i%w;y=(i/w)|0;
     if(!wall[i]){
@@ -22,7 +23,7 @@ function parse(p){
     if(x>0&&!wall[i-1])a.push(i-1);if(x<w-1&&!wall[i+1])a.push(i+1);if(y>0&&!wall[i-w])a.push(i-w);if(y<h-1&&!wall[i+w])a.push(i+w);
     see.push(s);adj.push(a);
   }
-  return {w:w,h:h,n:n,wall:wall,num:num,see:see,adj:adj};
+  return {w:w,h:h,n:n,wall:wall,num:num,out:out,see:see,adj:adj};
 }
 // b[i]: 0 not decided, 1 a lantern, 2 no lantern.
 function lightOf(P,b){
@@ -152,20 +153,24 @@ function effort(P){
 // left and the courtyard is still no harder than asked, and still opens with at least
 // opt.open lanterns placed by the rules alone (openNeed when not given), and asks a look ahead
 // at most opt.most times (no limit when not given).
+// opt.mask, rows of '#' inside and anything else outside, makes a shaped courtyard (ML-052); without it every draw is
+// the same as before, so every board already dealt stays the same.
 function make(seed,w,h,opt){
-  var R=rng(seed),n=w*h,tries,i,j,k,g,P,b,lit,order,t,s,walls,rows,sol,nums,op=opt.open==null?openNeed(w,h):opt.open,most=opt.most==null?1e9:opt.most;
+  var R=rng(seed),n=w*h,tries,i,j,k,g,P,b,lit,order,t,s,walls,rows,sol,nums,op=opt.open==null?openNeed(w,h):opt.open,most=opt.most==null?1e9:opt.most,M=opt.mask,inside=n;
+  if(M){inside=0;for(i=0;i<n;i++)if(M[(i/w)|0].charAt(i%w)==='#')inside++;}
   for(tries=0;tries<80;tries++){
-    g=new Array(n).fill('.');k=Math.round(n*(opt.d||0.24)/2);
-    for(i=0;i<k;i++){j=Math.floor(R()*n);g[j]='#';g[n-1-j]='#';}
+    g=new Array(n).fill('.');if(M)for(i=0;i<n;i++)if(M[(i/w)|0].charAt(i%w)!=='#')g[i]=' ';
+    k=Math.round(inside*(opt.d||0.24)/2);
+    for(i=0;i<k;i++){j=Math.floor(R()*n);if(g[j]===' ')continue;g[j]='#';if(g[n-1-j]!==' ')g[n-1-j]='#';}
     function rowsOf(){var out=[],y;for(y=0;y<h;y++)out.push(g.slice(y*w,y*w+w).join(''));return out;}
     P=parse({w:w,h:h,g:rowsOf()});
     order=[];for(i=0;i<n;i++)if(!P.wall[i])order.push(i);
-    if(order.length<n*0.6)continue;
+    if(order.length<inside*0.6)continue;
     for(i=order.length-1;i>0;i--){j=Math.floor(R()*(i+1));t=order[i];order[i]=order[j];order[j]=t;}
     b=new Int8Array(n);lit=new Uint8Array(n);
     for(i=0;i<order.length;i++){j=order[i];if(lit[j])continue;b[j]=1;lit[j]=1;s=P.see[j];for(k=0;k<s.length;k++)lit[s[k]]=1;}
     walls=[];
-    for(i=0;i<n;i++)if(P.wall[i]){nums=0;for(k=0;k<P.adj[i].length;k++)if(b[P.adj[i][k]]===1)nums++;g[i]=String(nums);walls.push(i);}
+    for(i=0;i<n;i++)if(P.wall[i]&&g[i]!==' '){nums=0;for(k=0;k<P.adj[i].length;k++)if(b[P.adj[i][k]]===1)nums++;g[i]=String(nums);walls.push(i);}
     P=parse({w:w,h:h,g:rowsOf()});
     if(count(P,new Int8Array(n),2)!==1||grade(P)>(opt.grade||0)||opening(P)<op||effort(P)>most)continue;
     for(i=walls.length-1;i>0;i--){j=Math.floor(R()*(i+1));t=walls[i];walls[i]=walls[j];walls[j]=t;}
@@ -228,14 +233,33 @@ function hint(P,lamps,sol){
   return null;
 }
 // Tonight's courtyard: made from the date, the same everywhere (the game, the checker, the server).
-function daily(d){var p=null,k=0;while(!p&&k<20){p=make(hash('faroles:'+d)+k*7919,7,9,{d:0.24,grade:0,most:MOST.daily});k++;}return p;}
+// Its size (Sr. Orra, 22 December 2026: "Si els 3 primers dies, però després el tamany pot ser variable"; amends
+// ML-024): from DAILY_FROM it turns through the week, small on Monday and largest at the weekend, the same board for
+// everyone on a date; before DAILY_FROM every date keeps the 7 by 9 it had, so an old result never changes its board.
+var DAILY_FROM='2026-12-28',DAILY_WEEK=[[8,8],[6,6],[6,7],[7,7],[7,8],[7,7],[7,9]];  // Sunday, Monday … Saturday
+// Shaped courtyards (ML-052; Sr. Orra: "sí, els patis amb forma a la 10"): '#' inside, '.' outside, at most 8 wide.
+// They come on Sundays, the daily's big day, one shape a week in turn, and as one night-market courtyard in six.
+var SHAPES=[
+ ['##....##','###..###','########','########','########','########','.######.','..####..'],   // a cat
+ ['.##.##.','.##.##.','.##.##.','.#####.','#######','#######','#######','.#####.','..###..'],  // a rabbit
+ ['########','.######.','.##..##.','.##..##.','.##..##.','.##..##.','.##..##.'],               // a torii
+ ['..####.#','.#######','########','########','.#######','..####.#'],                        // a koi
+ ['..###..','.#####.','#######','#######','#######','#######','#######','.#####.','..###..'], // a lantern
+ ['########','########','.######.','..####..','...##...','...##...']];                        // a fan
+function dailyShape(d){if(d<DAILY_FROM||new Date(d+'T12:00:00Z').getUTCDay()!==0)return null;
+  var wk=Math.floor((Date.parse(d+'T12:00:00Z')-Date.parse(DAILY_FROM+'T12:00:00Z'))/6048e5);return SHAPES[((wk%SHAPES.length)+SHAPES.length)%SHAPES.length];}
+function dailySize(d){var m=dailyShape(d);return m?[m[0].length,m.length]:d<DAILY_FROM?[7,9]:DAILY_WEEK[new Date(d+'T12:00:00Z').getUTCDay()];}
+function daily(d){var z=dailySize(d),m=dailyShape(d),p=null,k=0;while(!p&&k<20){p=make(hash('faroles:'+d)+k*7919,z[0],z[1],{d:0.24,grade:0,most:MOST.daily,mask:m});k++;}return p;}
+// A player's first three daily puzzles: an easy 6 by 6 from the date, not ranked (only the day's board is compared).
+function dailyFirst(d){var p=null,k=0;while(!p&&k<20){p=make(hash('faroles:first:'+d)+k*7919,6,6,{d:0.24,grade:0,most:0,open:openNeed(6,6)+1});k++;}return p;}
 // The league's endless courtyards (ML-022): the n-th of a player's week, from the player's id, the week and
 // n, so that the server can make the same one to check it. Sizes turn through five, small to 8 by 8.
 var LEAGUE=[[6,6],[6,7],[7,7],[7,8],[8,8]];
 function league(id,week,n){var z=LEAGUE[n%LEAGUE.length],p=null,k=0;while(!p&&k<20){p=make(hash('league:'+id+':'+week+':'+n)+k*7919,z[0],z[1],{d:0.24,grade:0,most:MOST.league});k++;}return p;}
 // The night market, after the 96: endless larger courtyards, the player's own, not ranked.
 var MARKET=[[8,8],[8,9],[9,9],[8,10],[9,10]];
-function market(id,n){var z=MARKET[n%MARKET.length],p=null,k=0;while(!p&&k<20){p=make(hash('market:'+id+':'+n)+k*7919,z[0],z[1],{d:0.24,grade:0,most:MOST.market});k++;}return p;}
+function market(id,n){var m=n%6===5?SHAPES[Math.floor(n/6)%SHAPES.length]:null,z=m?[m[0].length,m.length]:MARKET[n%MARKET.length],p=null,k=0;
+  while(!p&&k<20){p=make(hash('market:'+id+':'+n)+k*7919,z[0],z[1],{d:0.24,grade:0,most:MOST.market,mask:m});k++;}return p;}
 // How many Taikai points: the courtyard's size, times the run's multiplier (courtyards lit in a row
 // without hints: 3 for x1.5, 6 for x2, 10 for x3; one hint ends the run and earns no multiplier), times
 // the accuracy: the lanterns the courtyard needs over the lanterns placed, so errors and extra lanterns
@@ -243,7 +267,7 @@ function market(id,n){var z=MARKET[n%MARKET.length],p=null,k=0;while(!p&&k<20){p
 function mult(run){return run>=10?3:run>=6?2:run>=3?1.5:1;}
 function accuracy(p,placed){var need=p.sol.length;return need/Math.max(need,placed||need);}
 function leaguePts(p,run,hints,placed){var a=accuracy(p,placed);return Math.round(Math.round(p.w*p.h/5)*(hints?1:mult(run))*a*(a===1?1.25:1));}
-return {rng:rng,hash:hash,parse:parse,lightOf:lightOf,propagate:propagate,glance:glance,opening:opening,openNeed:openNeed,effort:effort,MOST:MOST,count:count,finished:finished,grade:grade,make:make,hint:hint,daily:daily,league:league,market:market,mult:mult,accuracy:accuracy,leaguePts:leaguePts,LEAGUE:LEAGUE};
+return {SHAPES:SHAPES,dailyShape:dailyShape,dailySize:dailySize,dailyFirst:dailyFirst,DAILY_FROM:DAILY_FROM,rng:rng,hash:hash,parse:parse,lightOf:lightOf,propagate:propagate,glance:glance,opening:opening,openNeed:openNeed,effort:effort,MOST:MOST,count:count,finished:finished,grade:grade,make:make,hint:hint,daily:daily,league:league,market:market,mult:mult,accuracy:accuracy,leaguePts:leaguePts,LEAGUE:LEAGUE};
 })();
 
 export { FAR };

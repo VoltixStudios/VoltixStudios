@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Matsuri Lights</title>
+<meta property="og:title" content="Matsuri Lights: can you beat my time?">
+<meta property="og:description" content="A lantern puzzle. Open the link to play the same board.">
+<!-- The page a friend's link opens when the phone has no game, or has not yet learnt to open the link with it.
+     Copied from MatsuriLights/server/link-page.html by deploy.sh. It calls no server, sets no cookie and keeps
+     nothing. It does not repeat the time in the link: only the server knows whether that time is true. -->
+<style>
+  body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#241B52;color:#FFF3DC;font:18px/1.5 system-ui,sans-serif;text-align:center}
+  main{max-width:22em;padding:24px}
+  h1{font-size:1.5em;line-height:1.25;margin:0 0 .5em}
+  p{margin:0 0 1.4em}
+  a{display:block;margin:0 0 14px;padding:14px 18px;border-radius:14px;text-decoration:none;font-weight:600;color:#FFF3DC;border:2px solid #FFC76B}
+  a.first{background:#FFC76B;color:#241B52}
+  small{opacity:.8}
+</style>
+</head>
+<body>
+<main>
+  <h1 id="h">A friend sends you a lantern puzzle</h1>
+  <p id="p">Can you light it faster?</p>
+  <a class="first" id="open" href="#">Open in Matsuri Lights</a>
+  <a id="get" href="https://play.google.com/store/apps/details?id=com.voltixstudios.matsurilights">Get the game on Google Play</a>
+  <small id="s">After installing it, open this link again.</small>
+</main>
+<script>
+(function(){
+  var T={
+    es:['Un amigo te envía un puzle de farolillos','¿Puedes encenderlo más rápido?','Abrir en Matsuri Lights','Consigue el juego en Google Play','Cuando lo hayas instalado, abre este enlace otra vez.'],
+    ca:['Un amic t’envia un puzle de fanalets','El pots encendre més ràpid?','Obre a Matsuri Lights','Aconsegueix el joc a Google Play','Quan l’hagis instal·lat, torna a obrir aquest enllaç.']};
+  var l=(navigator.language||'en').slice(0,2),t=T[l];
+  if(t){document.documentElement.lang=l;['h','p','open','get','s'].forEach(function(k,i){document.getElementById(k).textContent=t[i];});}
+  var q=new URLSearchParams(location.search),c=(q.get('c')||'').toUpperCase(),b=q.get('b')||'',s=q.get('t')||'',store='https://play.google.com/store/apps/details?id=com.voltixstudios.matsurilights',o=document.getElementById('open');
+  // only a link of the right shape is handed on
+  if(!/^[0-9A-HJKMNP-TV-Z]{10}$/.test(c)||(b&&!/^([df]\d{4}-\d\d-\d\d|c[0-9a-z]{1,8})$/.test(b))||(s&&!/^\d{1,4}$/.test(s))||!/Android/i.test(navigator.userAgent)){o.remove();document.getElementById('get').className='first';return;}
+  var path='voltixstudios.pages.dev/matsurilights/c/?c='+c+(b?'&b='+b:'')+(s?'&t='+s:'');
+  o.href='intent://'+path+'#Intent;scheme=https;package=com.voltixstudios.matsurilights;S.browser_fallback_url='+encodeURIComponent(store)+';end';
+})();
+</script>
+</body>
+</html>

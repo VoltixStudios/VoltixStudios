@@ -1,12 +1,13 @@
-// The rankings and the weekly leagues of Matsuri Lights (docs/COMPETITION.md).
+// The server of Matsuri Lights: friends and challenge links, the daily ranking, the comparison on every
+// courtyard, and the weekly tournament (docs/COMPETITION.md; every path is in server/API.md).
 //
-// It runs as a Cloudflare Pages Function at /play/* on the studio's site, on the free plan, and keeps
-// its tables in D1: a database bound as PLAY if there is one, otherwise the studio's analytics
-// database (VA), in tables of its own that all begin with play_. The shared design is
-// ~/voltix_company/company/briefs/2026-11-12-daily-leagues-seasons.md, section 4.
+// It runs as a Cloudflare Pages Function at /play/* on the studio's site, on the free plan, with its tables
+// (server/schema.sql) in a D1 database of its own, bound as PLAY_DB. Without that binding it answers 503:
+// it never falls back to Voltix Analytics' database, which it shared until 20 November 2026.
 //
 // What a player is: an anonymous random id made on the phone for this alone (not the analytics id) and a name
-// drawn from two lists of Japanese words, so there is no free text to moderate. Nothing else is kept.
+// drawn from two lists of Japanese words, so there is no free text to moderate. The id is the player's only key,
+// so it is never sent to anybody else.
 //
 // What is checked: every result comes with the lanterns that lit the courtyard, and the server runs
 // the game's own rules (server/matsuri-rules.js, copied from game/index.html) to see that they light
@@ -14,8 +15,12 @@
 //
 // The weeks close lazily: there is no scheduled job. The first time a player of a group is seen in a
 // new week, that group's old week is settled (promotions, demotions) for everyone in it at once.
+//
+// D1 answers one query at a time, so every query here reads a few rows by an index, no request makes tables,
+// and nothing reads or writes a whole table (what overloaded the shared database, docs/STATE.md, 20 November).
 
 import { FAR } from './matsuri-rules.js';
+import { FROM, COURTS, DAILY, FIRST } from './boards.js';
 
 export const GAME = 'matsurilights';
 const ID = /^[A-Za-z0-9-]{8,64}$/;
@@ -42,7 +47,7 @@ export function chosenName(i, a, b) { return WORDS_A[a] + ' ' + WORDS_B[b] + ' '
 // The player icons, the game's crests (game/index.html AVATARS); which one a player shows is all that is kept.
 export const AVATARS = ['sakura', 'ume', 'tsuki', 'seigaiha', 'momiji', 'hanabi', 'kikyo', 'asanoha', 'yukiwa', 'icho', 'tomoe', 'kiku'];
 // What the group sees of a player (ML-031): playing, a tournament puzzle lit in the last three minutes;
-// live, any request in the last five; offline otherwise. 'seen' is written at most once a minute.
+// live, the Tournament screen or a tournament puzzle in the last five; offline otherwise.
 export const presence = (now, seen, act) => act && now - act < 180000 ? 'playing' : seen && now - seen < 300000 ? 'live' : 'offline';
 // How many of a group of n move up and down at the end of a week.
 export function zones(n) {
@@ -55,34 +60,39 @@ export function zones(n) {
 // run's multiplier, FAR.leaguePts, the same function the game shows them with. Tonight is a ranking of
 // its own and earns no points; the 96 courtyards of the festivals earn none.
 
-const SCHEMA = [
-  `CREATE TABLE IF NOT EXISTS play_player (g TEXT NOT NULL, i TEXT NOT NULL, name TEXT NOT NULL, tier INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL,
-     renames INTEGER NOT NULL DEFAULT 0, renamed_day INTEGER NOT NULL DEFAULT -1, moved INTEGER NOT NULL DEFAULT 0, moved_week INTEGER NOT NULL DEFAULT -1, av TEXT NOT NULL DEFAULT 'sakura',
-     seen INTEGER NOT NULL DEFAULT 0, act INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (g, i))`,
-  // a player's league run this week: the last courtyard counted and how many in a row without hints
-  `CREATE TABLE IF NOT EXISTS play_run (g TEXT NOT NULL, i TEXT NOT NULL, w INTEGER NOT NULL, last INTEGER NOT NULL DEFAULT -1, run INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (g, i, w))`,
-  `CREATE TABLE IF NOT EXISTS play_daily (g TEXT NOT NULL, d TEXT NOT NULL, i TEXT NOT NULL, t INTEGER NOT NULL, h INTEGER NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (g, d, i))`,
-  `CREATE INDEX IF NOT EXISTS play_daily_rank ON play_daily (g, d, h, t)`,
-  `CREATE TABLE IF NOT EXISTS play_group (g TEXT NOT NULL, w INTEGER NOT NULL, grp INTEGER NOT NULL, tier INTEGER NOT NULL, n INTEGER NOT NULL DEFAULT 0, closed INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (g, w, grp))`,
-  `CREATE TABLE IF NOT EXISTS play_member (g TEXT NOT NULL, w INTEGER NOT NULL, i TEXT NOT NULL, grp INTEGER NOT NULL, pts INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (g, w, i))`,
-  `CREATE INDEX IF NOT EXISTS play_member_grp ON play_member (g, w, grp)`,
-  // what one install has: read when a result settles old weeks, and when it asks to be forgotten
-  `CREATE INDEX IF NOT EXISTS play_member_i ON play_member (g, i, w)`,
-  `CREATE INDEX IF NOT EXISTS play_daily_i ON play_daily (g, i)`,
-  // Tonight's ranking as counts per time bucket, so that a rank reads a few hundred rows at most
-  // however many play (D1's free plan reads 5 million rows a day for the whole account)
-  `CREATE TABLE IF NOT EXISTS play_dhist (g TEXT NOT NULL, d TEXT NOT NULL, b INTEGER NOT NULL, n INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (g, d, b))`,
-];
 // The bucket of a time for Tonight's ranking: to the second under two minutes, then 2, 5 and 15
 // seconds, so a night has at most 750 buckets. Players in the same bucket share a rank.
 export const bucket = t => t < 120 ? t : t < 300 ? t - t % 2 : t < 900 ? t - t % 5 : t - t % 15;
-let schemaReady = null;
-async function ready(db) {
-  if (!schemaReady) schemaReady = db.batch(SCHEMA.map(q => db.prepare(q))).catch(e => { schemaReady = null; throw e; });
-  return schemaReady;
+
+// Each layer is shown only when it has real people in it (ML-007: no invented rivals, ever).
+export const DAILY_MIN = 5, COURT_MIN = 20, FRIENDS_MAX = 30;
+// A courtyard's times are kept as counts in 32 bands, about a sixth wider each: band k holds the times up to BANDS[k]
+// seconds, and the last one everything slower. A courtyard is one row, however many have lit it.
+export const BANDS = [5, 6, 7, 8, 10, 12, 14, 16, 19, 22, 26, 30, 35, 41, 48, 56, 65, 76, 88, 103, 120, 140, 164, 191, 223, 260, 330, 420, 600, 1200, 2400];
+export const band = t => { const k = BANDS.findIndex(x => t <= x); return k < 0 ? BANDS.length : k; };
+
+// Links: where they point, the code (50 random bits: a guess is hopeless), and how long a challenge can be opened.
+export const LINK = 'https://voltixstudios.pages.dev/matsurilights/c/';
+const CODE = /^[0-9A-HJKMNP-TV-Z]{10}$/, ALPHA = '0123456789ABCDEFGHJKMNPQRSTVWXYZ', LINK_DAYS = 60, LINKS_A_DAY = 20;
+const newCode = () => [...crypto.getRandomValues(new Uint8Array(10))].map(x => ALPHA[x & 31]).join('');
+
+// The boards, made beforehand (server/sync-boards.mjs): making one can take longer than the free plan's 10 ms.
+const unpack = s => { const w = parseInt(s, 10), c = s.slice(s.indexOf(':') + 1), g = []; for (let k = 0; k < c.length; k += w) g.push(c.slice(k, k + w)); return { w, h: g.length, g }; };
+const made = (list, d, make) => { const s = list[strDay(d) - strDay(FROM)]; return s ? unpack(s) : make(d); };
+export const dailyBoard = d => made(DAILY, d, FAR.daily);
+export const firstBoard = d => made(FIRST, d, FAR.dailyFirst);
+export const courtBoard = c => typeof c === 'string' && Object.hasOwn(COURTS, c) ? unpack(COURTS[c]) : null;
+
+// Limits by address, in this server's memory only: an address is never written anywhere. Cloudflare may run
+// several copies, so this slows abuse down rather than stopping it.
+const hits = new Map();
+function over(key, max, span, now, add = 1) {
+  if (hits.size > 5000) hits.clear();
+  let e = hits.get(key); if (!e || now - e.at >= span || now < e.at) { e = { at: now, n: 0 }; hits.set(key, e); }
+  e.n += add; return e.n > max;
 }
 
-const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type' };
+const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Max-Age': '86400' };
 const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: Object.assign({ 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }, CORS) });
 
 async function player(db, i, now) {
@@ -96,18 +106,17 @@ async function player(db, i, now) {
 
 // Settles every earlier week this player was in that is still open: their whole group moves at once.
 async function settle(db, i, w) {
-  const old = await db.prepare('SELECT m.w AS w, m.grp AS grp FROM play_member m JOIN play_group gr ON gr.g = m.g AND gr.w = m.w AND gr.grp = m.grp WHERE m.g = ? AND m.i = ? AND m.w < ? AND gr.closed = 0').bind(GAME, i, w).all();
+  const old = await db.prepare('SELECT m.w AS w, m.grp AS grp FROM play_member m JOIN play_group gr ON gr.g = m.g AND gr.w = m.w AND gr.grp = m.grp WHERE m.g = ? AND m.i = ? AND m.w < ? AND gr.closed = 0 ORDER BY m.w DESC LIMIT 5').bind(GAME, i, w).all();
   for (const o of old.results || []) {
     const rows = (await db.prepare('SELECT i, pts FROM play_member WHERE g = ? AND w = ? AND grp = ? ORDER BY pts DESC, i').bind(GAME, o.w, o.grp).all()).results || [];
-    const z = zones(rows.length), ups = [], downs = [];
-    rows.forEach((r, k) => { if (k < z.up && r.pts > 0) ups.push(r.i); else if (k >= rows.length - z.down) downs.push(r.i); });
+    const z = zones(rows.length), moves = { 1: [], 0: [], '-1': [] };
+    rows.forEach((r, k) => moves[k < z.up && r.pts > 0 ? 1 : k >= rows.length - z.down ? -1 : 0].push(r.i));
     const q = [db.prepare('UPDATE play_group SET closed = 1 WHERE g = ? AND w = ? AND grp = ? AND closed = 0').bind(GAME, o.w, o.grp)];
-    for (const r of rows) {
-      const mv = ups.includes(r.i) ? 1 : downs.includes(r.i) ? -1 : 0;
-      // A player is in one group a week, so moved_week < w lets each player move once for that week,
-      // even when two requests settle the same group at the same moment.
-      q.push(db.prepare(`UPDATE play_player SET tier = MAX(0, MIN(${TIERS - 1}, tier + ?)), moved = ?, moved_week = ? WHERE g = ? AND i = ? AND moved_week < ?`).bind(mv, mv, o.w, GAME, r.i, o.w));
-    }
+    // One statement for those who move up, one for those who stay and one for those who move down: the free plan
+    // allows a request 50 queries. A player is in one group a week, so moved_week < w lets each player move once
+    // for that week, even when two requests settle the same group at the same moment.
+    for (const mv of [1, 0, -1]) if (moves[mv].length)
+      q.push(db.prepare(`UPDATE play_player SET tier = MAX(0, MIN(${TIERS - 1}, tier + ?)), moved = ?, moved_week = ? WHERE g = ? AND moved_week < ? AND i IN (${moves[mv].map(() => '?').join()})`).bind(mv, mv, o.w, GAME, o.w, ...moves[mv]));
     await db.batch(q);
   }
 }
@@ -138,30 +147,122 @@ export function lights(p, lamps) {
   return FAR.finished(P, b);
 }
 
-async function dailyStanding(db, d, i) {
-  const me = await db.prepare('SELECT t, h FROM play_daily WHERE g = ? AND d = ? AND i = ?').bind(GAME, d, i).first();
-  const hist = (await db.prepare('SELECT b, n FROM play_dhist WHERE g = ? AND d = ?').bind(GAME, d).all()).results || [];
-  let count = 0, below = 0; const mb = me && me.h === 0 ? bucket(me.t) : -1;
-  for (const r of hist) { count += r.n; if (r.b < mb) below += r.n; }
-  return { count, rank: mb >= 0 ? 1 + below : null, mine: me ? { t: me.t, h: me.h } : null };
+// What is wrong with a solved board as it was sent, or null: the lanterns must light it, in a plausible time.
+function wrongWith(p, lamps, t) {
+  if (!lights(p, lamps)) return 'not lit';
+  return t < Math.max(3, Math.ceil(lamps.length * 0.4)) || t > 7200 ? 'time' : null;
 }
 
+// The day's ranking for one player: nothing about the others until DAILY_MIN players are in it.
+async function dailyStanding(db, d, i) {
+  const [a, b] = await db.batch([db.prepare('SELECT t, h FROM play_daily WHERE g = ? AND i = ? AND d = ?').bind(GAME, i, d),
+    db.prepare('SELECT b, n FROM play_dhist WHERE g = ? AND d = ? AND n > 0').bind(GAME, d)]);
+  const me = a.results[0], mine = me ? { t: me.t, h: me.h } : null;
+  let count = 0, below = 0; const mb = me && me.h === 0 ? bucket(me.t) : -1;
+  for (const r of b.results) { count += r.n; if (r.b < mb) below += r.n; }
+  if (count < DAILY_MIN) return { ready: 0, need: DAILY_MIN, count: null, rank: null, mine };
+  return { ready: 1, count, rank: mb >= 0 ? 1 + below : null, mine };
+}
+
+// A friend is named to the game by a handle, never by their id. It means something only to this player.
+const handleOf = (i, j) => hash('f:' + i + ':' + j).toString(36);
+async function friendList(db, i, d) {
+  const rows = (await db.prepare('SELECT f.j AS j, p.name AS name, p.av AS av, x.t AS t, x.h AS h FROM play_friend f JOIN play_player p ON p.g = f.g AND p.i = f.j LEFT JOIN play_daily x ON x.g = f.g AND x.i = f.j AND x.d = ? WHERE f.g = ? AND f.i = ? AND f.off = 0').bind(d, GAME, i).all()).results;
+  const me = await db.prepare('SELECT p.name AS name, p.av AS av, x.t AS t, x.h AS h FROM play_player p LEFT JOIN play_daily x ON x.g = p.g AND x.i = p.i AND x.d = ? WHERE p.g = ? AND p.i = ?').bind(d, GAME, i).first();
+  const list = rows.map(r => ({ f: handleOf(i, r.j), name: r.name, av: r.av, t: r.t ?? null, h: r.h ?? null, me: 0 }));
+  if (me) list.push({ f: null, name: me.name, av: me.av, t: me.t ?? null, h: me.h ?? null, me: 1 });
+  // without hints by time, then with hints by time, then those who have not lit it yet
+  const key = r => r.t === null ? 2 : r.h ? 1 : 0;
+  list.sort((x, y) => key(x) - key(y) || x.t - y.t || (x.name < y.name ? -1 : 1));
+  return { d, friends: rows.length, max: FRIENDS_MAX, list };
+}
+
+// A board's name in a link: d2026-12-28 the daily, f2026-12-28 the small first daily, c1abcde a courtyard.
+const about = l => l.b === '' ? { k: 'invite' } : { k: { d: 'daily', f: 'first', c: 'court' }[l.b[0]], [l.b[0] === 'c' ? 'c' : 'd']: l.b.slice(1), t: l.t, h: l.h };
+const urlOf = l => LINK + '?c=' + l.code + (l.b ? '&b=' + l.b + '&t=' + l.t : '');
+
+// The player's link for this board and time: the one there already is, or a new one. null: too many today.
+async function linkFor(db, i, b, t, h, now, renew) {
+  const all = (await db.prepare('SELECT code, b, t, h, at FROM play_link WHERE g = ? AND i = ?').bind(GAME, i).all()).results;
+  const same = all.find(l => l.b === b && l.t === t && l.h === h && (b === '' || now - l.at < (LINK_DAYS - 7) * DAY));
+  if (same && !renew) return same;
+  if (all.filter(l => now - l.at < DAY).length >= LINKS_A_DAY) return null;
+  const old = all.filter(l => l.b === '' ? renew && b === '' : now - l.at > LINK_DAYS * DAY).slice(0, 20), l = { code: newCode(), b, t, h, at: now };
+  await db.batch(old.map(o => db.prepare('DELETE FROM play_link WHERE g = ? AND code = ?').bind(GAME, o.code))
+    .concat([db.prepare('INSERT INTO play_link (g, code, i, b, t, h, at) VALUES (?, ?, ?, ?, ?, ?, ?)').bind(GAME, l.code, i, b, t, h, now)]));
+  return l;
+}
+
+// Whoever opens a link becomes a friend both ways. Not again if the link's owner had removed them: only the one
+// who removed can undo it, by opening a link of the other's.
+async function befriend(db, i, j) {
+  const mine = await db.prepare('SELECT off FROM play_friend WHERE g = ? AND i = ? AND j = ?').bind(GAME, i, j).first();
+  if (mine && mine.off === 0) return { friend: 1, fresh: 0 };
+  if (mine && mine.off === 2) return { friend: 0, fresh: 0 };
+  const n = (await db.prepare('SELECT i, COUNT(*) AS n FROM play_friend WHERE g = ? AND i IN (?, ?) AND off = 0 GROUP BY i').bind(GAME, i, j).all()).results;
+  const full = n.find(r => r.n >= FRIENDS_MAX);
+  if (full) return { friend: 0, fresh: 0, full: full.i === i ? 'you' : 'them' };
+  await db.batch([[i, j], [j, i]].map(([a, z]) => db.prepare('INSERT INTO play_friend (g, i, j, off) VALUES (?, ?, ?, 0) ON CONFLICT (g, i, j) DO UPDATE SET off = 0').bind(GAME, a, z)));
+  return { friend: 1, fresh: 1 };
+}
+
+// "This phone has been counted on this courtyard": the two hashed together, so the table says nothing of anybody.
+async function seenKey(c, i) {
+  const h = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(c + ':' + i));
+  return [...new Uint8Array(h, 0, 10)].map(x => x.toString(16).padStart(2, '0')).join('');
+}
+// How a time compares with everybody's on a courtyard. faster is the share of the others in a slower band: those in
+// the same band are not claimed as beaten, so it never says more than is true.
+function courtStanding(row, t, counted) {
+  if (!row || row.n < COURT_MIN) return { ready: 0, need: COURT_MIN };
+  const hist = Array.from({ length: BANDS.length + 1 }, (_, k) => row['b' + k]);
+  const out = { ready: 1, n: row.n, hist, faster: null };
+  if (t) out.faster = Math.min(100, Math.floor(100 * hist.slice(band(t) + 1).reduce((a, x) => a + x, 0) / (row.n - (counted ? 1 : 0))));
+  return out;
+}
+
+// Whatever goes wrong inside (the day's free allowance spent, the database busy) is answered as JSON, so that the
+// game keeps its result and sends it later.
 export async function handle(request, env, now = Date.now()) {
+  try { return await route(request, env, now); }
+  catch (e) { console.error('play', e && e.message); return json({ error: 'busy' }, 503); }
+}
+
+async function route(request, env, now) {
   if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
-  const db = env.PLAY || env.VA;
+  const db = env.PLAY_DB;
   if (!db || typeof db.prepare !== 'function') return json({ error: 'no store' }, 503);
   if (env.PLAY_OFF === '1') return json({ error: 'off' }, 503);
-  await ready(db);
+  const ip = request.headers.get('CF-Connecting-IP');
+  if (ip && over('all:' + ip, 120, 60000, now)) return json({ error: 'slow' }, 429);
   const url = new URL(request.url), path = url.pathname.replace(/^\/play\/?/, '').replace(/\/$/, '');
   let b = {};
-  if (request.method === 'POST') { try { b = JSON.parse(await request.text()); } catch (e) { return json({ error: 'body' }, 400); } }
+  if (request.method === 'POST') {
+    try { const s = await request.text(); b = s.length > 4096 ? null : JSON.parse(s); } catch (e) { b = null; }
+    if (!b || typeof b !== 'object') return json({ error: 'body' }, 400);
+  }
   else b = Object.fromEntries(url.searchParams);
   if (b.g !== GAME) return json({ error: 'game' }, 400);
-  if (typeof b.i !== 'string' || !ID.test(b.i)) return json({ error: 'install' }, 400);
-  const today = dayNum(now), w = weekOf(now);
-  // the player is here: at most one write a minute (the row may not exist yet; then nothing is written)
-  if (path !== 'forget') await db.prepare('UPDATE play_player SET seen = ? WHERE g = ? AND i = ? AND seen < ?').bind(now, GAME, b.i, now - 60000).run();
 
+  // A link looked at, or opened. GET open says what it is and needs no player (the page of the site has none);
+  // POST accept also makes the two friends.
+  if ((path === 'open' && request.method === 'GET') || (path === 'accept' && request.method === 'POST')) {
+    if (path === 'accept' && (typeof b.i !== 'string' || !ID.test(b.i))) return json({ error: 'install' }, 400);
+    if (ip && over('code:' + ip, 9, 600000, now, 0)) return json({ error: 'slow' }, 429);
+    const c = String(b.c || '').toUpperCase();
+    const l = CODE.test(c) ? await db.prepare('SELECT l.i AS i, l.b AS b, l.t AS t, l.h AS h, l.at AS at, p.name AS name, p.av AS av FROM play_link l JOIN play_player p ON p.g = l.g AND p.i = l.i WHERE l.g = ? AND l.code = ?').bind(GAME, c).first() : null;
+    if (!l || (l.b && now - l.at > LINK_DAYS * DAY)) { if (ip) over('code:' + ip, 9, 600000, now); return json({ error: 'code' }, 404); }
+    // the board and the time are also written in the link, for people to read; the server's are the true ones
+    if ((b.b !== undefined && b.b !== l.b) || (b.t !== undefined && Number(b.t) !== l.t)) return json({ error: 'altered' }, 409);
+    const out = Object.assign({ name: l.name, av: l.av }, about(l));
+    if (path === 'open') return json(out);
+    if (l.i === b.i) return json(Object.assign(out, { self: 1, friend: 0, fresh: 0 }));
+    const p = await player(db, b.i, now);
+    return json(Object.assign(out, { self: 0, you: p.name }, await befriend(db, b.i, l.i)));
+  }
+
+  if (typeof b.i !== 'string' || !ID.test(b.i)) return json({ error: 'install' }, 400);
+  const today = dayNum(now), w = weekOf(now), near = d => typeof d === 'string' && Math.abs(strDay(d) - today) <= 1;
   if (path === 'hello' && request.method === 'POST') {
     const p = await player(db, b.i, now);
     return json({ name: p.name, tier: p.tier, av: p.av });
@@ -182,18 +283,25 @@ export async function handle(request, env, now = Date.now()) {
     return json({ name });
   }
   if (path === 'forget' && request.method === 'POST') {
-    const gone = (await db.prepare('SELECT d, t FROM play_daily WHERE g = ? AND i = ? AND h = 0').bind(GAME, b.i).all()).results || [];
-    await db.batch(gone.map(r => db.prepare('UPDATE play_dhist SET n = n - 1 WHERE g = ? AND d = ? AND b = ? AND n > 0').bind(GAME, r.d, bucket(r.t)))
-      .concat(['play_player', 'play_daily', 'play_member', 'play_run'].map(t => db.prepare(`DELETE FROM ${t} WHERE g = ? AND i = ?`).bind(GAME, b.i))));
+    // Nothing here grows with how long they have played: the free plan allows a request 50 queries of 100 values.
+    // The counts in a courtyard's bands are nobody's and stay; the marks that this phone was counted go.
+    const marks = await Promise.all(Object.keys(COURTS).map(c => seenKey(c, b.i))), q = [
+      db.prepare('UPDATE play_dhist SET n = n - 1 WHERE g = ?1 AND n > 0 AND (d, b) IN (SELECT d, b FROM play_daily WHERE g = ?1 AND i = ?2 AND h = 0)').bind(GAME, b.i),
+      db.prepare('DELETE FROM play_friend WHERE g = ?1 AND j = ?2 AND i IN (SELECT j FROM play_friend WHERE g = ?1 AND i = ?2)').bind(GAME, b.i),
+    ];
+    for (let k = 0; k < marks.length; k += 90) { const part = marks.slice(k, k + 90); q.push(db.prepare(`DELETE FROM play_cseen WHERE g = ? AND wk IN (?, ?) AND h IN (${part.map(() => '?').join()})`).bind(GAME, w, w - 1, ...part)); }
+    for (const t of ['play_friend', 'play_link', 'play_player', 'play_daily', 'play_member', 'play_run']) q.push(db.prepare(`DELETE FROM ${t} WHERE g = ? AND i = ?`).bind(GAME, b.i));
+    await db.batch(q);
     return json({ ok: 1 });
   }
   if (path === 'result' && request.method === 'POST') {
     const k = b.k, hints = Math.max(0, Math.min(99, b.h | 0)), t = b.t | 0;
     let p, d = null, ln = -1;
     if (k === 'daily') {
-      d = typeof b.d === 'string' ? b.d : ''; const n = strDay(d);
-      if (!(n >= today - 1 && n <= today + 1)) return json({ error: 'day' }, 400);
-      p = FAR.daily(d);
+      d = b.d; if (!near(d)) return json({ error: 'day' }, 400);
+      p = dailyBoard(d);
+    } else if (k === 'court') {
+      p = courtBoard(b.c); if (!p) return json({ error: 'court' }, 400);
     } else if (k === 'league') {
       // this week's courtyards only; the server makes the same courtyard from the player's id
       if ((b.w | 0) !== w) return json({ error: 'week' }, 400);
@@ -202,12 +310,23 @@ export async function handle(request, env, now = Date.now()) {
       // the lanterns placed while solving (each placement, right or wrong): the accuracy that scales the points
       if (!Number.isInteger(b.pl) || b.pl < (Array.isArray(b.lamps) ? b.lamps.length : 0) || b.pl > 999) return json({ error: 'placed' }, 400);
     } else return json({ error: 'kind' }, 400);
-    if (!lights(p, b.lamps)) return json({ error: 'not lit' }, 422);
-    if (t < Math.max(3, Math.ceil(b.lamps.length * 0.4)) || t > 7200) return json({ error: 'time' }, 422);
+    const bad = wrongWith(p, b.lamps, t); if (bad) return json({ error: bad }, 422);
+    if (k === 'court') {
+      // Counted once for each phone, and only without hints. No player is made and no player is named.
+      const m = await seenKey(b.c, b.i);
+      const dup = hints ? null : await db.prepare('SELECT 1 AS x FROM play_cseen WHERE g = ? AND wk IN (?, ?) AND h = ?').bind(GAME, w, w - 1, m).first();
+      if (hints || dup) return json({ ok: 1, fresh: 0, court: courtStanding(await db.prepare('SELECT * FROM play_court WHERE g = ? AND c = ?').bind(GAME, b.c).first(), hints ? 0 : t, !!dup) });
+      const c = 'b' + band(t);
+      const done = await db.batch([db.prepare('INSERT OR IGNORE INTO play_cseen (g, wk, h) VALUES (?, ?, ?)').bind(GAME, w, m),
+        db.prepare(`INSERT INTO play_court (g, c, n, ${c}) VALUES (?, ?, 1, 1) ON CONFLICT (g, c) DO UPDATE SET n = n + 1, ${c} = ${c} + 1 RETURNING *`).bind(GAME, b.c),
+        // old marks go a few at a time, so that no request ever clears a table
+        db.prepare('DELETE FROM play_cseen WHERE g = ?1 AND wk < ?2 AND (wk, h) IN (SELECT wk, h FROM play_cseen WHERE g = ?1 AND wk < ?2 LIMIT 3)').bind(GAME, w - 1)]);
+      return json({ ok: 1, fresh: 1, court: courtStanding(done[1].results[0], t, true) });
+    }
     const pl = await player(db, b.i, now);
     let fresh;
     if (k === 'daily') {
-      fresh = (await db.prepare('INSERT OR IGNORE INTO play_daily (g, d, i, t, h, at) VALUES (?, ?, ?, ?, ?, ?)').bind(GAME, d, b.i, t, hints, now).run()).meta.changes > 0;
+      fresh = (await db.prepare('INSERT OR IGNORE INTO play_daily (g, i, d, t, h, b, at) VALUES (?, ?, ?, ?, ?, ?, ?)').bind(GAME, b.i, d, t, hints, bucket(t), now).run()).meta.changes > 0;
       if (fresh && hints === 0) await db.prepare('INSERT INTO play_dhist (g, d, b, n) VALUES (?, ?, ?, 1) ON CONFLICT (g, d, b) DO UPDATE SET n = n + 1').bind(GAME, d, bucket(t)).run();
     }
     let pts = 0, run = 0;
@@ -232,17 +351,57 @@ export async function handle(request, env, now = Date.now()) {
     }
     const out = { ok: 1, fresh: fresh ? 1 : 0, pts, name: pl.name, week: w };
     if (k === 'league') Object.assign(out, { run, mult: hints ? 1 : FAR.mult(run), acc: Math.round(FAR.accuracy(p, b.pl) * 100) });
-    if (k === 'daily') out.daily = await dailyStanding(db, d, b.i);
+    if (k === 'daily') {
+      out.daily = await dailyStanding(db, d, b.i);
+      if (b.fr === 1) out.friends = await friendList(db, b.i, d);   // the friends' board in the same request
+    }
     return json(out);
   }
   if (path === 'daily' && request.method === 'GET') {
     const d = typeof b.d === 'string' ? b.d : dayStr(today);
     if (isNaN(strDay(d))) return json({ error: 'day' }, 400);
     const st = await dailyStanding(db, d, b.i);
+    if (!st.ready) return json(Object.assign(st, { top: [] }));
     const top = (await db.prepare('SELECT p.name AS name, p.av AS av, d.t AS t, d.i = ? AS me FROM play_daily d JOIN play_player p ON p.g = d.g AND p.i = d.i WHERE d.g = ? AND d.d = ? AND d.h = 0 ORDER BY d.t, d.at LIMIT 20').bind(b.i, GAME, d).all()).results || [];
     return json(Object.assign(st, { top: top.map(r => ({ name: r.name, av: r.av, t: r.t, me: r.me ? 1 : 0 })) }));
   }
+  if (path === 'court' && request.method === 'GET') {
+    if (!courtBoard(b.c)) return json({ error: 'court' }, 400);
+    const t = b.t | 0;
+    return json(courtStanding(await db.prepare('SELECT * FROM play_court WHERE g = ? AND c = ?').bind(GAME, b.c).first(), t > 0 ? t : 0, b.mine === '1'));
+  }
+  if (path === 'link' && request.method === 'POST') {
+    let l;
+    if (b.k === 'invite') { await player(db, b.i, now); l = await linkFor(db, b.i, '', 0, 0, now, b.renew === 1); }
+    else if (b.k === 'daily') {
+      // the time is the one the server already holds
+      const r = typeof b.d === 'string' && !isNaN(strDay(b.d)) ? await db.prepare('SELECT t, h FROM play_daily WHERE g = ? AND i = ? AND d = ?').bind(GAME, b.i, b.d).first() : null;
+      if (!r) return json({ error: 'no result' }, 409);
+      l = await linkFor(db, b.i, 'd' + b.d, r.t, r.h, now);
+    } else if (b.k === 'court' || b.k === 'first') {
+      if (b.k === 'first' && !near(b.d)) return json({ error: 'day' }, 400);
+      const p = b.k === 'court' ? courtBoard(b.c) : firstBoard(b.d), t = b.t | 0;
+      if (!p) return json({ error: 'court' }, 400);
+      const bad = wrongWith(p, b.lamps, t); if (bad) return json({ error: bad }, 422);
+      await player(db, b.i, now);
+      l = await linkFor(db, b.i, b.k === 'court' ? 'c' + b.c : 'f' + b.d, t, Math.max(0, Math.min(99, b.h | 0)), now);
+    } else return json({ error: 'kind' }, 400);
+    return l ? json(Object.assign({ code: l.code, url: urlOf(l) }, about(l))) : json({ error: 'links' }, 429);
+  }
+  if (path === 'friends' && request.method === 'GET') {
+    const d = b.d === undefined ? dayStr(today) : b.d;
+    if (!near(d)) return json({ error: 'day' }, 400);
+    return json(await friendList(db, b.i, d));
+  }
+  if (path === 'unfriend' && request.method === 'POST') {
+    const j = (await db.prepare('SELECT j FROM play_friend WHERE g = ? AND i = ? AND off = 0').bind(GAME, b.i).all()).results.map(r => r.j).find(x => handleOf(b.i, x) === b.f);
+    if (!j) return json({ error: 'friend' }, 404);
+    await db.batch([db.prepare('UPDATE play_friend SET off = 1 WHERE g = ? AND i = ? AND j = ?').bind(GAME, b.i, j), db.prepare('UPDATE play_friend SET off = 2 WHERE g = ? AND i = ? AND j = ?').bind(GAME, j, b.i)]);
+    return json({ ok: 1 });
+  }
   if (path === 'league' && request.method === 'GET') {
+    // looking at the tournament is what makes a player "live"; written at most every two minutes
+    await db.prepare('UPDATE play_player SET seen = ? WHERE g = ? AND i = ? AND seen < ?').bind(now, GAME, b.i, now - 120000).run();
     await settle(db, b.i, w);
     const p = await player(db, b.i, now);
     const run = await db.prepare('SELECT last, run FROM play_run WHERE g = ? AND i = ? AND w = ?').bind(GAME, b.i, w).first();

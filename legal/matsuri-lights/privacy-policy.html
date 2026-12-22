@@ -116,13 +116,13 @@
       </p>
 
       <dl class="doc-meta" data-lang="en">
-        <div><dt>Last updated</dt><dd>18 December 2026</dd></div>
+        <div><dt>Last updated</dt><dd>22 December 2026</dd></div>
         <div><dt>App</dt><dd>Matsuri Lights <code>com.voltixstudios.matsurilights</code></dd></div>
         <div><dt>Developer</dt><dd>Voltix Studios
           <a class="sub" href="mailto:voltix.studios.gaming@gmail.com">voltix.studios.gaming@gmail.com</a></dd></div>
       </dl>
       <dl class="doc-meta" data-lang="es" lang="es">
-        <div><dt>Última actualización</dt><dd>18 de diciembre de 2026</dd></div>
+        <div><dt>Última actualización</dt><dd>22 de diciembre de 2026</dd></div>
         <div><dt>Aplicación</dt><dd>Matsuri Lights <code>com.voltixstudios.matsurilights</code></dd></div>
         <div><dt>Desarrollador</dt><dd>Voltix Studios
           <a class="sub" href="mailto:voltix.studios.gaming@gmail.com">voltix.studios.gaming@gmail.com</a></dd></div>
@@ -254,7 +254,12 @@
           <li>for each daily puzzle you light, the date, your time, the hints you used and where
               you placed your lanterns, so that the server can check the solution with the game's
               own rules; the lanterns are checked and not kept;</li>
-          <li>for each tournament puzzle, the same, with the week and the puzzle's number;</li>
+          <li>for each festival or bonus courtyard you light for the first time, the same, to
+              compare your time with everybody else's;</li>
+          <li>when you make or open a link for a friend, the link's code and the puzzle and time
+              in it;</li>
+          <li>for each tournament puzzle, the same as for the daily, with the week and the puzzle's
+              number;</li>
           <li>the name and crest you choose;</li>
           <li>a note that you are online, at most once a minute while you play.</li>
         </ul>
@@ -268,14 +273,32 @@
           in your group; whether you are playing, online or offline; and your time on the daily
           puzzle, if it is among those shown.
         </p>
+        <p id="friends">
+          <strong>Friends and challenges.</strong> Nobody is your friend in the game unless one of
+          you sends a link and the other opens it. A link carries a random code, the puzzle and
+          the time to beat, and never your identifier. Whoever opens it sees your name in the game,
+          your crest, that time, and whether you used hints. From then on, each of you sees the
+          other's name, crest and daily puzzle time. You can remove a friend at any time, and that
+          takes you both off each other's list. If you write down who a friend is, that note stays
+          on your phone and is never sent.
+        </p>
+        <p>
+          <strong>How fast others lit a courtyard</strong> is counted without names: the server adds
+          one to the number of players in a band of times. So that a phone is not counted twice, it
+          keeps a code calculated from your rankings identifier and the courtyard, for the current
+          week and the one before.
+        </p>
         <p>
           <strong>What the server keeps:</strong> your rankings identifier, name, crest and tier;
-          how many times you renamed; when you were last seen; and your results and points by day
-          and week. It keeps no advertising ID, no account, no IP address and nothing typed. Like
+          how many times you renamed; when you were last seen; your results and points by day
+          and week; who your friends are; and the links you made. A challenge link stops working
+          after 60 days. It keeps no advertising ID, no account, no IP address and nothing typed. Like
           any web request, each one reaches the host that serves our site (Cloudflare) with your IP
           address. Turning <span class="ui">Take part in rankings</span> off stops the game sending
           anything, and the app at once asks the server to delete everything it holds for your
-          rankings identifier. Turned on again, you start as a new player.
+          rankings identifier, your friends and links included.
+          <span class="ui">Settings → Rankings data → Erase</span> does the same. The counts of times on each
+          courtyard stay, because they belong to nobody. Turned on again, you start as a new player.
         </p>
 
         <h2 id="notifications">Reminders</h2>
@@ -542,7 +565,12 @@
           <li>por cada reto diario que iluminas, la fecha, tu tiempo, las pistas que usaste y dónde
               colocaste los farolillos, para que el servidor compruebe la solución con las propias
               reglas del juego; los farolillos se comprueban y no se guardan;</li>
-          <li>por cada puzle del torneo, lo mismo, con la semana y el número del puzle;</li>
+          <li>por cada patio de los festivales o patio extra que iluminas por primera vez, lo
+              mismo, para comparar tu tiempo con el de los demás;</li>
+          <li>cuando creas o abres un enlace para un amigo, el código del enlace y el puzle y el
+              tiempo que lleva;</li>
+          <li>por cada puzle del torneo, lo mismo que en el reto diario, con la semana y el número
+              del puzle;</li>
           <li>el nombre y el emblema que eliges;</li>
           <li>un aviso de que estás conectado, como mucho una vez por minuto mientras juegas.</li>
         </ul>
@@ -556,16 +584,34 @@
           puntos y tu lugar en el grupo; si estás jugando, conectado o desconectado; y tu tiempo en
           el reto diario, si está entre los que se muestran.
         </p>
+        <p id="es-friends">
+          <strong>Amigos y retos.</strong> Nadie es tu amigo en el juego si uno de los dos no envía
+          un enlace y el otro lo abre. El enlace lleva un código aleatorio, el puzle y el tiempo que
+          hay que superar, y nunca tu identificador. Quien lo abre ve tu nombre en el juego, tu
+          emblema, ese tiempo y si usaste pistas. Desde entonces, cada uno ve el nombre, el emblema
+          y el tiempo del reto diario del otro. Puedes quitar a un amigo cuando quieras, y los dos
+          dejáis de estar en la lista del otro. Si anotas quién es un amigo, esa nota se queda en tu
+          teléfono y no se envía nunca.
+        </p>
+        <p>
+          <strong>Lo rápido que otros iluminaron un patio</strong> se cuenta sin nombres: el
+          servidor suma uno al número de jugadores de una franja de tiempos. Para no contar dos
+          veces el mismo teléfono, guarda un código calculado con tu identificador de clasificaciones
+          y el patio, durante la semana actual y la anterior.
+        </p>
         <p>
           <strong>Lo que guarda el servidor:</strong> tu identificador de clasificaciones, tu
           nombre, tu emblema y tu nivel; cuántas veces cambiaste de nombre; cuándo se te vio por
-          última vez; y tus resultados y puntos por día y por semana. No guarda ningún ID de
+          última vez; tus resultados y puntos por día y por semana; quiénes son tus amigos; y los
+          enlaces que creaste. Un enlace de reto deja de funcionar a los 60 días. No guarda ningún ID de
           publicidad, ninguna cuenta, ninguna dirección IP ni nada escrito. Como cualquier petición
           web, cada una llega con tu dirección IP al proveedor que aloja nuestra web (Cloudflare).
           Al desactivar <span class="ui">Participar en las clasificaciones</span>, el juego deja de
           enviar nada y la aplicación pide en el acto al servidor que borre todo lo que guarda con
-          tu identificador de clasificaciones. Si lo vuelves a activar, empiezas como un jugador
-          nuevo.
+          tu identificador de clasificaciones, incluidos tus amigos y enlaces.
+          <span class="ui">Ajustes → Datos de clasificación → Borrar</span> hace lo mismo. Los
+          recuentos de tiempos de cada patio se quedan, porque no son de nadie. Si lo vuelves a
+          activar, empiezas como un jugador nuevo.
         </p>
 
         <h2 id="es-notifications">Recordatorios</h2>

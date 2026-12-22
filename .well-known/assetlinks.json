@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.voltixstudios.matsurilights",
+      "sha256_cert_fingerprints": [
+        "3C:29:A5:25:45:16:3D:92:D3:97:FC:3D:8A:40:15:FB:16:16:8A:60:FA:22:4B:32:F5:5C:D1:E4:2F:17:DC:27"
+      ]
+    }
+  }
+]

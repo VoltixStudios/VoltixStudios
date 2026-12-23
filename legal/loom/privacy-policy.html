@@ -102,25 +102,25 @@
         Loom is a daily puzzle: one pattern a day, the same for everyone. This page explains what
         data the app handles and why. There is no account — nothing to sign up for, nothing to
         log in to — and your progress lives on your phone. The game collects no location and no
-        contacts, and it never reads anything you type. Everything you might want removed is
+        contacts, and it never sends us anything you type. Everything you might want removed is
         covered in <a href="delete-account.html">Delete Your Data</a>.
       </p>
       <p class="lead" data-lang="es" lang="es">
         Loom es un puzle diario: un patrón al día, el mismo para todo el mundo. Esta página explica
         qué datos maneja la aplicación y por qué. No hay cuenta —no hay registro ni inicio de
         sesión— y tu progreso vive en tu teléfono. El juego no recopila ubicación ni contactos, y
-        nunca lee nada de lo que escribes. Todo lo que puedas querer borrar está en
+        nunca nos envía nada de lo que escribes. Todo lo que puedas querer borrar está en
         <a href="delete-account.html">Eliminar tus datos</a>.
       </p>
 
       <dl class="doc-meta" data-lang="en">
-        <div><dt>Effective date</dt><dd>18 December 2026</dd></div>
+        <div><dt>Effective date</dt><dd>23 December 2026</dd></div>
         <div><dt>App</dt><dd>Loom <code>com.voltixstudios.loom</code></dd></div>
         <div><dt>Developer</dt><dd>Voltix Studios
           <a class="sub" href="mailto:voltix.studios.gaming@gmail.com">voltix.studios.gaming@gmail.com</a></dd></div>
       </dl>
       <dl class="doc-meta" data-lang="es" lang="es">
-        <div><dt>Fecha de entrada en vigor</dt><dd>18 de diciembre de 2026</dd></div>
+        <div><dt>Fecha de entrada en vigor</dt><dd>23 de diciembre de 2026</dd></div>
         <div><dt>Aplicación</dt><dd>Loom <code>com.voltixstudios.loom</code></dd></div>
         <div><dt>Desarrollador</dt><dd>Voltix Studios
           <a class="sub" href="mailto:voltix.studios.gaming@gmail.com">voltix.studios.gaming@gmail.com</a></dd></div>
@@ -148,6 +148,7 @@
             <li><a href="#backup">Backup to your Google account</a></li>
             <li><a href="#analytics">Analytics</a></li>
             <li><a href="#scores">Comparing your day with other players</a></li>
+            <li><a href="#friends">Friends</a></li>
             <li><a href="#reminder">The daily reminder</a></li>
             <li><a href="#remote-config">Remote configuration</a></li>
             <li><a href="#ads">Advertising</a></li>
@@ -335,6 +336,45 @@
           statistics</span> switch in Settings turns this off together with everything else in this section.
         </p>
 
+        <h2 id="friends">Friends</h2>
+        <p>
+          From version 58 you can compare the day's puzzles with people you know. It is optional:
+          until you make a link for a friend, or open one, the game sends nothing for this. Nobody
+          is your friend in the game unless one of you sends a link and the other opens it.
+        </p>
+        <p>
+          <strong>What the app sends</strong> to our own server, once you have made or opened a link:
+        </p>
+        <ul>
+          <li>a random identifier made on your phone for friends alone, different from the one used
+              for statistics;</li>
+          <li>your results on the day's puzzle and on the hard puzzle of the day: the day number,
+              which puzzle it was, how many attempts and how many seconds;</li>
+          <li>when you challenge a friend, the result that goes in the link, and when you open a
+              link, its code.</li>
+        </ul>
+        <p>
+          <strong>What others see.</strong> The server gives you a name of two words and a number,
+          such as &ldquo;Silk Fox 42&rdquo;. Your friends see that name and your results on the day's
+          puzzles, and you see theirs. Whoever opens your link sees the same name and the result in
+          it. A link carries a random code, never your identifier. There is no public list. If you
+          write down who a friend is, that note stays in the game's save on your phone (and in the
+          Android backup described above) and is never sent to us.
+        </p>
+        <p>
+          <strong>What the server keeps:</strong> that identifier, the name it gave you, your results,
+          who your friends are or whom you removed, and the links you made, until you erase them. A link stops working
+          after 60 days. It keeps no advertising ID, no account, no IP address and nothing typed. Like
+          any web request, each one reaches our host (Cloudflare) with your IP address.
+        </p>
+        <p>
+          You can remove a friend at any time, and that takes you both off each other's list.
+          <span class="ui">Settings → Erase my name and friends</span> deletes from our server
+          everything in this section; without a connection, the game asks again the next time it
+          starts. The <span class="ui">Send anonymous statistics</span> switch does not
+          affect friends.
+        </p>
+
         <h2 id="reminder">The daily reminder</h2>
         <p>
           The reminder switches itself on at 20:00 when you solve your first cloth, and the end
@@ -456,6 +496,7 @@
             <li><a href="#backup-es">Copia de seguridad en tu cuenta de Google</a></li>
             <li><a href="#analytics-es">Analíticas</a></li>
             <li><a href="#scores-es">Comparar tu día con otros jugadores</a></li>
+            <li><a href="#friends-es">Amigos</a></li>
             <li><a href="#reminder-es">El recordatorio diario</a></li>
             <li><a href="#remote-config-es">Configuración remota</a></li>
             <li><a href="#ads-es">Publicidad</a></li>
@@ -649,6 +690,47 @@
           propio hash irreversible que no puede vincularse con tus resultados ni con ningún otro día.
           El interruptor <span class="ui">Enviar estadísticas anónimas</span> de Ajustes lo desactiva junto con todo
           lo demás de esta sección.
+        </p>
+
+        <h2 id="friends-es">Amigos</h2>
+        <p>
+          Desde la versión 58 puedes comparar los puzles del día con gente que conoces. Es opcional:
+          hasta que creas un enlace para un amigo, o abres uno, el juego no envía nada para esto.
+          Nadie es tu amigo en el juego si uno de los dos no envía un enlace y el otro lo abre.
+        </p>
+        <p>
+          <strong>Lo que envía la aplicación</strong> a nuestro propio servidor, una vez que has
+          creado o abierto un enlace:
+        </p>
+        <ul>
+          <li>un identificador aleatorio creado en tu teléfono solo para los amigos, distinto del
+              que se usa para las estadísticas;</li>
+          <li>tus resultados en el puzle del día y en el puzle difícil del día: el número del día,
+              qué puzle era, cuántos intentos y cuántos segundos;</li>
+          <li>cuando retas a un amigo, el resultado que va en el enlace, y cuando abres un enlace,
+              su código.</li>
+        </ul>
+        <p>
+          <strong>Lo que ven los demás.</strong> El servidor te da un nombre de dos palabras y un
+          número, como &laquo;Silk Fox 42&raquo;. Tus amigos ven ese nombre y tus resultados en los
+          puzles del día, y tú ves los suyos. Quien abre tu enlace ve el mismo nombre y el resultado
+          que lleva. El enlace lleva un código aleatorio, nunca tu identificador. No hay ninguna
+          lista pública. Si anotas quién es un amigo, esa nota se queda en la partida guardada en tu
+          teléfono (y en la copia de seguridad de Android descrita arriba) y nunca se nos envía.
+        </p>
+        <p>
+          <strong>Lo que guarda el servidor:</strong> ese identificador, el nombre que te dio, tus
+          resultados, quiénes son tus amigos o a quién quitaste, y los enlaces que creaste, hasta que los borres. Un
+          enlace deja de funcionar a los 60 días. No guarda ningún ID de publicidad, ninguna cuenta,
+          ninguna dirección IP ni nada escrito. Como cualquier petición web, cada una llega con tu
+          dirección IP a nuestro proveedor (Cloudflare).
+        </p>
+        <p>
+          Puedes quitar a un amigo cuando quieras, y los dos dejáis de estar en la lista del otro.
+          <span class="ui">Ajustes → Borrar mi nombre y mis amigos</span> borra de nuestro servidor
+          todo lo de esta sección; sin conexión, el juego lo vuelve a pedir la próxima vez que se
+          abre. El interruptor <span class="ui">Enviar estadísticas anónimas</span> no afecta a los
+          amigos.
         </p>
 
         <h2 id="reminder-es">El recordatorio diario</h2>

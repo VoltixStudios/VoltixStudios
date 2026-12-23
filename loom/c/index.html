@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Loom</title>
+<meta property="og:title" content="Loom: can you beat me?">
+<meta property="og:description" content="A calm puzzle of threads. Open the link to play the same one.">
+<!-- The page a friend's link opens when the phone has no game, or has not yet learnt to open the link with it.
+     Copied from Loom/server/link-page.html to loom/c/index.html. It calls no server, sets no cookie and keeps
+     nothing.  -->
+<style>
+  body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#FFF4E8;color:#4E3F38;font:18px/1.5 system-ui,sans-serif;text-align:center}
+  main{max-width:22em;padding:24px}
+  h1{font-size:1.5em;line-height:1.25;margin:0 0 .5em}
+  p{margin:0 0 1.4em}
+  a{display:block;margin:0 0 14px;padding:14px 18px;border-radius:14px;text-decoration:none;font-weight:600;color:#4E3F38;border:2px solid #FF7E7E}
+  a.first{background:#FF7E7E;color:#fff}
+  small{opacity:.8}
+</style>
+</head>
+<body>
+<main>
+  <h1 id="h">A friend invites you to Loom</h1>
+  <p id="p">Can you solve the same puzzle in fewer tries?</p>
+  <a class="first" id="open" href="#">Open in Loom</a>
+  <a id="get" href="https://play.google.com/store/apps/details?id=com.voltixstudios.loom">Get the game on Google Play</a>
+  <small id="s">After installing it, open this link again.</small>
+</main>
+<script>
+(function(){
+  var T={
+    es:['Un amigo te invita a Loom','¿Resuelves el mismo puzle en menos intentos?','Abrir en Loom','Consigue el juego en Google Play','Cuando lo hayas instalado, abre este enlace otra vez.'],
+    ca:['Un amic et convida a Loom','Resols el mateix trencaclosques amb menys intents?','Obre a Loom','Aconsegueix el joc a Google Play','Quan l’hagis instal·lat, torna a obrir aquest enllaç.']};
+  var l=(navigator.language||'en').slice(0,2),t=T[l];
+  if(t){document.documentElement.lang=l;['h','p','open','get','s'].forEach(function(k,i){document.getElementById(k).textContent=t[i];});}
+  var q=new URLSearchParams(location.search),c=(q.get('c')||'').toUpperCase(),store='https://play.google.com/store/apps/details?id=com.voltixstudios.loom',o=document.getElementById('open');
+  // only a link of the right shape is handed on
+  if(!/^[0-9A-HJKMNP-TV-Z]{10}$/.test(c)||!/Android/i.test(navigator.userAgent)){o.remove();document.getElementById('get').className='first';return;}
+  var path='voltixstudios.pages.dev/loom/c/?c='+c;
+  o.href='intent://'+path+'#Intent;scheme=https;package=com.voltixstudios.loom;S.browser_fallback_url='+encodeURIComponent(store)+';end';
+})();
+</script>
+</body>
+</html>

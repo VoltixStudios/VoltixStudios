@@ -68,7 +68,9 @@ CREATE TABLE IF NOT EXISTS va_install (
                                           -- (11 December 2026): 'closed-test', a closed
                                           -- tester (workers/va-nightly/production.json), or
                                           -- 'no-device', an install that sent neither a
-                                          -- version code nor a phone model. Worked out
+                                          -- version code nor a phone model, or 'wave',
+                                          -- one of many that arrived together from many
+                                          -- countries and never played. Worked out
                                           -- again every run; never set by hand
   PRIMARY KEY (game, install)
 );

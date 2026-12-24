@@ -283,6 +283,51 @@ fire
 is "a new install on his phone is marked"            "$(sql "SELECT own FROM va_install WHERE install LIKE 'k1k1%'")" "1"
 is "and does not rebuild the days already counted"   "$(note whole)|$([ "$(note from)" -ge $((T-14)) ] && echo recent || note from)" "0|recent"
 is "its day is counted as his, not a player's"       "$(sql "SELECT build FROM va_daily_user WHERE install LIKE 'k1k1%'")" "own"
+
+echo "Robots that open an old version and leave (24 December 2026)"
+python3 - "$DB" <<'PY'
+import json, sqlite3, sys, time
+DAY0 = 1767225600000
+now = int(time.time() * 1000)
+T = (now - DAY0) // 86400000
+c = sqlite3.connect(sys.argv[1])
+def put(game, iid, at, country, model, screen, wv="159.0.8154.107", os="13", n=3, tester=None):
+    c.execute("INSERT INTO va_install (game, install, platform, first_seen, first_day, last_seen, vc_first, country, dev_model, dev_screen, dev_webview, dev_os, events, tester) "
+              "VALUES (?, ?, 'app', ?, ?, ?, 60, ?, ?, ?, ?, ?, ?, ?)", (game, iid, at, T, at, country, model, screen, wv, os, n, tester))
+    e = {"n": "app_open", "t": now, "s": str(T), "d": T, "x": {"cause": "launcher", "build": "release"}, "u": {}}
+    c.execute("INSERT INTO va_batch (game, install, platform, vc, day, received, country, n, refused, events) VALUES (?,?,'app',60,?,?,?,1,0,?)",
+              (game, iid, T, now, country, json.dumps([e])))
+# The phone above was dated a minute and a half ahead, so by now a run would take it for an arrival during the last one.
+c.execute("UPDATE va_install SET first_seen = ? WHERE install LIKE 'k1k1%'", (now - 60000,))
+real = "samsung SM-A546B", "1080x2109"
+put("loom", "ra01", now - 9000000, "PL", "samsung SM-F721N", "1682x1080")
+put("loom", "ra02", now - 9000000, "TW", "Xiaomi MI 8", "1440x2960")
+put("loom", "ra03", now - 9000000, "US", "Motorola Motorola One Vision", "1280x720", "Developer Build", "8.1.0", 12)
+put("loom", "ok01", now - 9000000, "PL", "samsung SM-F721N", "1080x2402")          # a real Flip4
+put("loom", "ok02", now - 9000000, "TW", "Google Pixel 7a", "2400x1080")           # a real Pixel 7a
+put("loom", "ok03", now - 9000000, "DE", "samsung SM-G955F", "1440x2960")          # a real Galaxy S8+
+L = ["PK", "VN", "PL", "TR", "MY", "TW", "IQ", "BR", "IN", "TH"]
+for i, k in enumerate(L):                                                          # a wave: ten countries, one minute, names never seen
+    put("loom", f"wa{i:02}", now - 7000000 + i * 6000, k, *real, tester=0 if i == 9 else None)
+put("loom", "wp01", now - 7000000 + 20000, "FR", *real, n=40)                      # a person playing in that same minute
+for i in range(10): put("loom", f"sp{i:02}", now - 5000000 + i * 6000, "ES", *real)            # a burst of adverts in one country
+for i, k in enumerate(L): put("loom", f"sl{i:02}", now - 4000000 + i * 60000, k, *real)        # ten countries, ten minutes
+for i, k in enumerate(L): put("loom" if i % 2 else "reefseek", f"tw{i:02}", now - 3000000 + i * 6000, k, *real)   # ten countries, two titles
+c.commit()
+PY
+fire
+is "the screens those phones do not have are caught"  "$(mark ra01)$(mark ra02)$(mark ra03)" "111"
+is "the real phones of those names are players"       "$(mark ok01)$(mark ok02)$(mark ok03)" "000"
+is "ten countries in one minute: a wave"              "$(sql "SELECT COUNT(*) FROM va_install WHERE install LIKE 'wa%' AND tester = 1 AND mark = 'wave'")" "9"
+is "tester = 0 given by hand stays, wave or not"      "$(mark wa09)" "0"
+is "somebody playing in that minute is a player"      "$(mark wp01)" "0"
+is "one country, slow arrivals, two titles: players"  "$(sql "SELECT COUNT(*) FROM va_install WHERE substr(install, 1, 2) IN ('sp', 'sl', 'tw') AND tester = 1")" "0"
+is "the wave's day is a test's, not a player's"       "$(sql "SELECT build FROM va_daily_user WHERE install = 'wa01'")|$(sql "SELECT build FROM va_daily_user WHERE install = 'sp01'")" "debug|release"
+fire
+is "the same waves again: nothing to mark"            "$(note marks_changed)|$(note whole)" "0|0"
+python3 -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute(sys.argv[2]); c.commit()' "$DB" "UPDATE va_install SET events = 30 WHERE install = 'wa01'"
+fire
+is "one of a wave goes on to play: a player"          "$(mark wa01)|$(sql "SELECT build FROM va_daily_user WHERE install = 'wa01'")" "0|release"
 stop
 
 echo

@@ -568,12 +568,15 @@ async function liveAds(c, T, players) {
            conv: campaigns.reduce((a, k) => a + k.conv, 0), settings, credit };
 }
 
-/* Google's pre-launch test devices, the same rule as TESTER_RULE in workers/va-nightly/src/index.js
-   (keep the two the same). The nightly run marks them as testers twice a day; between runs the
+/* Google's pre-launch test devices and the other known robots, the same rule as ROBOT in workers/va-nightly/src/index.js
+   (keep the two the same). The summary marks them as testers when it runs; between runs the
    Today page leaves them out by this. */
 const ROBOT = `(COALESCE(i.dev_model, '') LIKE 'Google sdk_gphone%' OR
   (COALESCE(i.dev_screen, '') IN ('288x448','448x288','480x288','288x480') AND
-   (COALESCE(i.dev_model, '') IN ('OnePlus OnePlus8Pro', 'HUAWEI HRY-LX1T') OR COALESCE(i.dev_webview, '') = '90.0.4430.210')))`;
+   (COALESCE(i.dev_model, '') IN ('OnePlus OnePlus8Pro', 'HUAWEI HRY-LX1T') OR COALESCE(i.dev_webview, '') = '90.0.4430.210')) OR
+  COALESCE(i.dev_screen, '') IN ('1080x1682', '1682x1080') OR
+  (COALESCE(i.dev_screen, '') IN ('1440x2960', '2960x1440') AND COALESCE(i.dev_model, '') IN ('Google Pixel 7a', 'Xiaomi MI 8')) OR
+  (COALESCE(i.dev_webview, '') = 'Developer Build' AND COALESCE(i.dev_os, '') = '8.1.0'))`;
 
 /* The offer funnel (Money). Loom's offer and purchase events carry the placement; the other games
    name the product (item_id: Paper Squadron, AshenRise, Pocket Foundry from 8 November 2026) or the

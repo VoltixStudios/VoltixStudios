@@ -207,12 +207,41 @@ export function statements(from, whole, games) {
    come back. Loom's own test lab check (Settings "firebase.test.lab") does not
    fire on them, so they are caught here, for every game: the screen, with either
    the model or that WebView. All three together would miss Paper Squadron's,
-   which reports no WebView. */
+   which reports no WebView.
+   Two more kinds, found on 24 December 2026, when AshenRise showed twenty new players from
+   twenty countries inside one minute. The first opens an old version of the game, sends two or
+   three events and never plays: its phones carry famous names (Galaxy Z Flip4, Xiaomi MI 8,
+   Pixel 7a) on screens those phones do not have, 1080 by 1682 under seven names, or 1440 by
+   2960 under the name of a Pixel 7a or a MI 8. The second is one Android 8.1.0 emulator that changes
+   its name (vivo S1, Galaxy A70, Motorola One Vision) and whose WebView calls itself "Developer
+   Build". Who sends them is not known. The dashboard's ROBOT (functions/va/api/[page].js) and
+   the weekly review (voltix_company ops/va-retention.py) carry the same rule: change all three. */
 const ROBOT_SCREENS = "'288x448','448x288','480x288','288x480'";
 const ROBOT = "(tester IS NULL AND (" +
   "dev_model LIKE 'Google sdk_gphone%' OR " +
   "(dev_screen IN (" + ROBOT_SCREENS + ") AND " +
-  "(dev_model IN ('OnePlus OnePlus8Pro', 'HUAWEI HRY-LX1T') OR dev_webview = '90.0.4430.210'))))";
+  "(dev_model IN ('OnePlus OnePlus8Pro', 'HUAWEI HRY-LX1T') OR dev_webview = '90.0.4430.210')) OR " +
+  "dev_screen IN ('1080x1682', '1682x1080') OR " +
+  "(dev_screen IN ('1440x2960', '2960x1440') AND dev_model IN ('Google Pixel 7a', 'Xiaomi MI 8')) OR " +
+  "(dev_webview = 'Developer Build' AND dev_os = '8.1.0')))";
+
+/* The same visitors under a name or a screen not seen yet: they are known by how they arrive.
+   At least WAVE_MIN installs of one title inside WAVE_MS, from at least WAVE_MIN countries, none
+   with more than WAVE_EVENTS events in its life (a person who only opens a game and closes it
+   sends about as many, but not eight of them in eight countries inside three minutes). Marked
+   tester = 1 with mark 'wave'. An install of a wave that goes on to play loses the mark.
+   `rows` come sorted by game and first_seen; those already marked count towards the wave. */
+const WAVE_MIN = 8, WAVE_MS = 180000, WAVE_EVENTS = 3;
+export function waves(rows) {
+  const out = new Set();
+  for (let i = 0, j = 0; i < rows.length; i++) {
+    if (j < i) j = i;
+    while (j < rows.length && rows[j].game === rows[i].game && rows[j].first_seen - rows[i].first_seen <= WAVE_MS) j++;
+    const group = rows.slice(i, j);
+    if (new Set(group.map((r) => r.country).filter(Boolean)).size >= WAVE_MIN) for (const r of group) out.add(r);
+  }
+  return [...out].filter((r) => r.open === 1);
+}
 
 /* Sr. Orra's own phones (6 November 2026): a Galaxy S21 Ultra (SM-G998B) and a
    Galaxy A33 (SM-A336B), both in Spain. Every install of any game on them is
@@ -261,7 +290,7 @@ const CLOSED = "(platform = 'app' AND (" +
   LIVE.map(([g, p]) => ` OR (game = '${g}' AND (${FD} < ${vaDay(Date.parse(`${p.from}T00:00:00Z`))}` +
                        ` OR COALESCE(vc_first, 0) < ${Number(p.min_vc) || 0}))`).join("") + "))";
 const NODEV = "(platform = 'app' AND vc_first IS NULL AND dev_model IS NULL)";
-const UNMARK = `(mark = 'closed-test' AND NOT ${CLOSED}) OR (mark = 'no-device' AND NOT ${NODEV})`;
+const UNMARK = `(mark = 'closed-test' AND NOT ${CLOSED}) OR (mark = 'no-device' AND NOT ${NODEV}) OR (mark = 'wave' AND events > ${WAVE_EVENTS})`;
 const MARK = (rule) => `(tester IS NULL AND tag IS NULL AND COALESCE(own, 0) = 0 AND ${rule})`;
 export const TESTER_MARKS = { CLOSED, NODEV, UNMARK, MARK };
 
@@ -292,6 +321,12 @@ export async function nightly(env, now = Date.now(), source = "schedule") {
   if (moved && moved.n) {
     await db.prepare(`UPDATE va_install SET tester = 1, mark = 'closed-test' WHERE ${MARK(CLOSED)}`).run();
     await db.prepare(`UPDATE va_install SET tester = 1, mark = 'no-device' WHERE ${MARK(NODEV)}`).run();
+  }
+  const quiet = (await db.prepare(`SELECT game, install, country, first_seen, ${MARK("1 = 1")} AS open FROM va_install
+      WHERE platform = 'app' AND events <= ${WAVE_EVENTS} AND COALESCE(own, 0) = 0 ORDER BY game, first_seen`).all()).results;
+  const wave = waves(quiet);
+  for (const r of wave) {
+    await db.prepare("UPDATE va_install SET tester = 1, mark = 'wave' WHERE game = ?1 AND install = ?2").bind(r.game, r.install).run();
   }
   const marks = (await db.prepare(MARKS).bind(lastAt, lastAt + (last.ms || 0) + 60000, now).first()) || {};
   const deleted = ((await db.prepare("SELECT COALESCE(SUM(n), 0) AS n FROM va_deleted").first()) || {}).n || 0;
@@ -325,7 +360,7 @@ export async function nightly(env, now = Date.now(), source = "schedule") {
     .bind(today - KEEP_DAYS).run());
   const note = { at: new Date(now).toISOString(), source, from, today, ms: Date.now() - started,
                  purged: (purged.meta && purged.meta.changes) || 0, own: parseInt(own, 10) || 0,
-                 marks_changed: (moved && moved.n) || 0,
+                 marks_changed: ((moved && moved.n) || 0) + wave.length,
                  whole: whole ? 1 : 0, testers: marks.testers_now, deleted, rows_read: cost.read, rows_written: cost.written };
   await db.batch([
     db.prepare("INSERT INTO va_meta (k, v) VALUES ('nightly_last', ?) ON CONFLICT (k) DO UPDATE SET v = excluded.v")

@@ -8,5 +8,15 @@
         "3C:29:A5:25:45:16:3D:92:D3:97:FC:3D:8A:40:15:FB:16:16:8A:60:FA:22:4B:32:F5:5C:D1:E4:2F:17:DC:27"
       ]
     }
+  },
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.voltixstudios.loom",
+      "sha256_cert_fingerprints": [
+        "B1:9E:29:01:C0:42:57:8C:C3:90:B9:0D:A8:F7:9E:91:6A:F5:6D:82:7A:D8:0A:46:E4:D1:E5:19:7B:41:2E:8F"
+      ]
+    }
   }
 ]

@@ -51,8 +51,8 @@
       var g = JSON.parse(m).games.filter(function (x) { return x.id === id; })[0];
       if (!g) throw new Error('unknown game');
       document.title = g.title;
-      // A game with a second file asks for it once it is running; no other game sees this name.
-      if (g.pack) window.VoltixLabPack = function () { return openBlob(g.pack); };
+      // A game with more files asks for them by name once it is running; no other game sees this one.
+      if (g.packs) window.VoltixLabPack = function (k) { return openBlob(g.packs[k]); };
       return openBlob(g.file);
     })
     .then(function (html) { document.open(); document.write(html); document.close(); })

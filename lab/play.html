@@ -40,7 +40,10 @@
     }).then(function (buf) {
       var u8 = new Uint8Array(buf);
       return crypto.subtle.decrypt({ name: 'AES-GCM', iv: u8.slice(0, 12) }, key, u8.slice(12));
-    }).then(function (b) { return new TextDecoder().decode(b); });
+    }).then(function (b) {
+      var h = new Uint8Array(b, 0, 2);
+      return h[0] === 0x1f && h[1] === 0x8b ? new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).text() : new TextDecoder().decode(b);
+    });
   }
   crypto.subtle.importKey('raw', unb64(raw), 'AES-GCM', false, ['decrypt'])
     .then(function (k) { key = k; return openBlob('m.bin'); })

@@ -66,10 +66,17 @@ function ctx(url, env) {
   const mine = p.get("mine") === "1";
   const BF = (col) => (build === "all" ? "1 = 1"
     : build === "release" && mine ? `${col} IN ('release', 'own')` : `${col} = '${build}'`);
-  /* The raw batches carry the build the game sent, so there his phones still say 'release':
-     they are left out by install instead. */
-  const NOTOWN = (col) => (build === "release" && !mine
-    ? `${col} NOT IN (SELECT install FROM va_install WHERE game = ${G} AND own = 1)` : "1 = 1");
+  /* The raw batches carry the build the game sent, so there his phones and Google's robots still say
+     'release': they are left out by install instead. The robots are out of every view but Tests and
+     Every build, as the summaries leave them out; until 31 December 2026 only Loom's journey did so,
+     and the progress pages of AshenRise, Pocket Foundry and Paper Squadron listed them as players of
+     each new version. ROBOT catches those the summary has not marked yet. */
+  const PLAYERS = (col) => {
+    const out = [];
+    if (build === "release" && !mine) out.push("i.own = 1");
+    if (build !== "debug" && build !== "all") out.push(`i.tester = 1 OR (i.tester IS NULL AND ${ROBOT})`);
+    return out.length ? `${col} NOT IN (SELECT i.install FROM va_install i WHERE i.game = ${G} AND (${out.join(" OR ")}))` : "1 = 1";
+  };
   /* The installs of the chosen builds, for the tables the summaries do not tag (purchases). */
   const INB = (col) => `${col} IN (SELECT install FROM va_daily_user WHERE game = ${G} AND ${BF("build")})`;
   /* The two sets every page starts from: each install with its first day, and
@@ -79,7 +86,7 @@ function ctx(url, env) {
              src_source, src_campaign, country, dev_model, dev_os
       FROM va_install WHERE game = ${G}),
     du AS (SELECT * FROM va_daily_user WHERE game = ${G} AND ${BF("build")})`;
-  return { game, range, build, mine, custom, T, F, all, one, G, BF, NOTOWN, INB, W };
+  return { game, range, build, mine, custom, T, F, all, one, G, BF, PLAYERS, INB, W };
 }
 
 /* Integer median of `col` over `from` (a FROM ... WHERE clause), inside D1. */
@@ -238,7 +245,7 @@ const PAGES = {
       const X = (k) => `json_extract(e.value, '$.x.${k}')`;
       delivery = await c.one(`SELECT SUM(${X("posted")}) AS posted, SUM(${X("skipped")}) AS skipped, SUM(${X("blocked")}) AS blocked
         FROM va_batch b, json_each(b.events) e WHERE b.game = ${c.G} AND b.day BETWEEN ${from} AND ${c.T}
-          AND ${c.BF(`COALESCE(${X("build")}, 'release')`)} AND ${c.NOTOWN("b.install")}
+          AND ${c.BF(`COALESCE(${X("build")}, 'release')`)} AND ${c.PLAYERS("b.install")}
           AND json_extract(e.value, '$.n') = 'reminder_report'`);
       delivery.from = from;
     }
@@ -326,7 +333,7 @@ const PAGES = {
                                FROM ${B}`);
     const consent = await eventSum(c, ["consent_status"], "status");
     const versions = await c.all(`SELECT vc, COUNT(DISTINCT install) AS n FROM va_daily_user
-                                  WHERE game = ${c.G} AND day BETWEEN ${c.T - 6} AND ${c.T} GROUP BY vc ORDER BY vc DESC`);
+                                  WHERE game = ${c.G} AND ${c.BF("build")} AND day BETWEEN ${c.T - 6} AND ${c.T} GROUP BY vc ORDER BY vc DESC`);
     const intake = await c.all(`SELECT day, COUNT(*) AS batches, SUM(n) AS kept, SUM(refused) AS refused FROM va_batch
                                 WHERE game = ${c.G} AND day BETWEEN ${from} AND ${c.T} GROUP BY day ORDER BY day`);
     /* The free plan's limit is the database's, shared by every game: today's batches across all of them. */
@@ -576,7 +583,13 @@ const ROBOT = `(COALESCE(i.dev_model, '') LIKE 'Google sdk_gphone%' OR
    (COALESCE(i.dev_model, '') IN ('OnePlus OnePlus8Pro', 'HUAWEI HRY-LX1T') OR COALESCE(i.dev_webview, '') = '90.0.4430.210')) OR
   COALESCE(i.dev_screen, '') IN ('1080x1682', '1682x1080') OR
   (COALESCE(i.dev_screen, '') IN ('1440x2960', '2960x1440') AND COALESCE(i.dev_model, '') IN ('Google Pixel 7a', 'Xiaomi MI 8')) OR
-  (COALESCE(i.dev_webview, '') = 'Developer Build' AND COALESCE(i.dev_os, '') = '8.1.0'))`;
+  (COALESCE(i.dev_webview, '') = 'Developer Build' AND COALESCE(i.dev_os, '') = '8.1.0') OR
+  (COALESCE(i.dev_model, '') = 'Google Pixel 6' AND COALESCE(i.dev_webview, '') = '91.0.4472.114') OR
+  (COALESCE(i.dev_model, '') = 'Google Pixel 6 Pro' AND COALESCE(i.dev_webview, '') = '95.0.4638.74' AND i.src_source IS NULL) OR
+  (COALESCE(i.dev_model, '') IN ('LGE Nexus 5', 'Google Pixel 8 Pro') AND COALESCE(i.dev_os, '') = '11') OR
+  COALESCE(i.dev_model, '') LIKE 'QEMU %' OR
+  (i.platform = 'app' AND i.dev_model IS NULL AND i.vc_first IS NOT NULL AND i.src_source IS NULL AND
+   COALESCE(i.country, '') = 'US' AND i.install LIKE 'x%'))`;
 
 /* The offer funnel (Money). Loom's offer and purchase events carry the placement; the other games
    name the product (item_id: Paper Squadron, AshenRise, Pocket Foundry from 8 November 2026) or the
@@ -633,7 +646,7 @@ async function ashenProgress(c) {
   const from = Math.max(c.F, c.T - 89);
   const X = (k) => `json_extract(e.value, '$.x.${k}')`;
   const E = `va_batch b, json_each(b.events) e WHERE b.game = ${c.G} AND b.day BETWEEN ${from} AND ${c.T}
-             AND ${c.BF(`COALESCE(${X("build")}, 'release')`)} AND ${c.NOTOWN("b.install")}`;
+             AND ${c.BF(`COALESCE(${X("build")}, 'release')`)} AND ${c.PLAYERS("b.install")}`;
   const N = `json_extract(e.value, '$.n')`;
   const levels = await c.all(`SELECT ${X("level_name")} AS level, MIN(${X("world")}) AS world,
       COUNT(DISTINCT CASE WHEN ${N} = 'level_start' THEN b.install END) AS players,
@@ -686,7 +699,7 @@ async function foundryProgress(c) {
   const from = Math.max(c.F, c.T - 89);
   const X = (k) => `json_extract(e.value, '$.x.${k}')`;
   const E = `va_batch b, json_each(b.events) e WHERE b.game = ${c.G} AND b.day BETWEEN ${from} AND ${c.T}
-             AND ${c.BF(X("build"))} AND ${c.NOTOWN("b.install")}`;
+             AND ${c.BF(X("build"))} AND ${c.PLAYERS("b.install")}`;
   const N = `json_extract(e.value, '$.n')`;
   const orders = await c.all(`SELECT ${X("level_name")} AS level, MAX(${X("kind")}) AS kind,
       COUNT(DISTINCT CASE WHEN ${N} = 'level_start' THEN b.install END) AS opened,
@@ -723,7 +736,7 @@ async function squadronProgress(c) {
   const from = Math.max(c.F, c.T - 89);
   const X = (k) => `json_extract(e.value, '$.x.${k}')`;
   const E = `va_batch b, json_each(b.events) e WHERE b.game = ${c.G} AND b.day BETWEEN ${from} AND ${c.T}
-             AND ${c.BF(`COALESCE(${X("build")}, 'release')`)} AND ${c.NOTOWN("b.install")}`;
+             AND ${c.BF(`COALESCE(${X("build")}, 'release')`)} AND ${c.PLAYERS("b.install")}`;
   const N = `json_extract(e.value, '$.n')`;
   const ends = await c.all(`SELECT ${X("end_reason")} AS reason, COUNT(*) AS n FROM ${E} AND ${N} = 'run_end'
     GROUP BY reason ORDER BY n DESC`);
@@ -755,12 +768,8 @@ async function loomJourney(c) {
   const N = `json_extract(e.value, '$.n')`;
   const D = `COALESCE(json_extract(e.value, '$.d'), b.day)`;
   const LV = `CAST(${X("level")} AS INTEGER)`;
-  /* Google's robots say 'release' in the raw batches; the installs the nightly rule marked as testers
-     are left out of every view but Tests and Every build, as the summaries leave them out. */
-  const ROBOTS = c.build === "debug" || c.build === "all" ? "1 = 1"
-    : `b.install NOT IN (SELECT install FROM va_install WHERE game = ${c.G} AND tester = 1)`;
   const E = `va_batch b, json_each(b.events) e WHERE b.game = ${c.G} AND b.day BETWEEN ${from} AND ${c.T} AND COALESCE(b.vc, 0) >= 48
-             AND ${c.BF(`COALESCE(${X("build")}, 'release')`)} AND ${c.NOTOWN("b.install")} AND ${ROBOTS}`;
+             AND ${c.BF(`COALESCE(${X("build")}, 'release')`)} AND ${c.PLAYERS("b.install")}`;
   const levels = await c.all(`SELECT ${LV} AS lv, MAX(${X("tier")}) AS tier, MAX(${X("chapter")}) AS ch,
       COUNT(DISTINCT CASE WHEN ${N} = 'rung_started' THEN b.install END) AS players,
       SUM(CASE WHEN ${N} = 'rung_started' THEN 1 ELSE 0 END) AS starts,

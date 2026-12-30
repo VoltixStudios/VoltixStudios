@@ -214,7 +214,15 @@ export function statements(from, whole, games) {
    Pixel 7a) on screens those phones do not have, 1080 by 1682 under seven names, or 1440 by
    2960 under the name of a Pixel 7a or a MI 8. The second is one Android 8.1.0 emulator that changes
    its name (vivo S1, Galaxy A70, Motorola One Vision) and whose WebView calls itself "Developer
-   Build". Who sends them is not known. The dashboard's ROBOT (functions/va/api/[page].js) and
+   Build". Who sends them is not known.
+   Four more, found on 31 December 2026, when Sr. Orra still saw robots at each new version. A
+   "Pixel 6" whose WebView is 91.0.4472.114, the one of Google's Android 11 emulator and older than
+   the phone: it comes from the United States hours after an upload and plays for five and a half
+   minutes. An install with a version code but no phone model and no store source, from the United
+   States, whose id starts with x (the page makes such an id only in a WebView too old for
+   crypto.randomUUID): one came for almost every version of Loom and pressed its menus at random.
+   Phones that cannot exist: a Nexus 5 or a Pixel 8 Pro on Android 11, and a "QEMU Standard PC". And
+   a Pixel 6 Pro never updated since 2021, with no store source, seen in two titles. The dashboard's ROBOT (functions/va/api/[page].js) and
    the weekly review (voltix_company ops/va-retention.py) carry the same rule: change all three. */
 const ROBOT_SCREENS = "'288x448','448x288','480x288','288x480'";
 const ROBOT = "(tester IS NULL AND (" +
@@ -223,7 +231,13 @@ const ROBOT = "(tester IS NULL AND (" +
   "(dev_model IN ('OnePlus OnePlus8Pro', 'HUAWEI HRY-LX1T') OR dev_webview = '90.0.4430.210')) OR " +
   "dev_screen IN ('1080x1682', '1682x1080') OR " +
   "(dev_screen IN ('1440x2960', '2960x1440') AND dev_model IN ('Google Pixel 7a', 'Xiaomi MI 8')) OR " +
-  "(dev_webview = 'Developer Build' AND dev_os = '8.1.0')))";
+  "(dev_webview = 'Developer Build' AND dev_os = '8.1.0') OR " +
+  "(dev_model = 'Google Pixel 6' AND dev_webview = '91.0.4472.114') OR " +
+  "(dev_model = 'Google Pixel 6 Pro' AND dev_webview = '95.0.4638.74' AND src_source IS NULL) OR " +
+  "(dev_model IN ('LGE Nexus 5', 'Google Pixel 8 Pro') AND dev_os = '11') OR " +
+  "dev_model LIKE 'QEMU %' OR " +
+  "(platform = 'app' AND dev_model IS NULL AND vc_first IS NOT NULL AND src_source IS NULL AND " +
+  "country = 'US' AND install LIKE 'x%')))";
 
 /* The same visitors under a name or a screen not seen yet: they are known by how they arrive.
    At least WAVE_MIN installs of one title inside WAVE_MS, from at least WAVE_MIN countries, none

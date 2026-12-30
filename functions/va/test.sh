@@ -440,6 +440,17 @@ tl () { python3 -c 'import json,sys; d=json.load(sys.stdin); print([x["today"] f
 is "Today leaves him out too, unless My phones is on"       "$(( $(apif "today?mine=1" | tl) - $(apif "today" | tl) ))" "1"
 sqlw "UPDATE va_install SET tag = 'friend' WHERE game = 'loom' AND install = '$SAME'"
 is "a friend's phone tagged by hand is still a player"      "$(apif "progress?game=loom&build=release" | lv1)" "1 1 False"
+# Google's robots play a release build: marked, or not marked yet and only known by the rule, no Players page counts them.
+ASHP='print(len(d["players"]), len(d["levels"]))'
+is "AshenRise's player is listed"                       "$(apif "progress?game=sombra&build=release" | pj2 "$ASHP")" "1 1"
+sqlw "UPDATE va_install SET tester = 1 WHERE install = '$ASH'"
+is "a marked robot is not, nor its levels"              "$(apif "progress?game=sombra&build=release" | pj2 "$ASHP")" "0 0"
+is "Every build still has it, beside the install with no phone" "$(apif "progress?game=sombra&build=all" | pj2 "$ASHP")" "2 2"
+sqlw "UPDATE va_install SET tester = NULL, dev_model = 'Google sdk_gphone64_x86_64' WHERE install = '$ASH'"
+is "a robot the summary has not marked is not either"   "$(apif "progress?game=sombra&build=release" | pj2 "$ASHP")" "0 0"
+sqlw "UPDATE va_install SET tester = 0 WHERE install = '$ASH'"
+is "one kept by hand is"                                "$(apif "progress?game=sombra&build=release" | pj2 "$ASHP")" "1 1"
+sqlw "UPDATE va_install SET tester = NULL, dev_model = NULL WHERE install = '$ASH'"
 is "Health lists his phone and the friend's"                "$(apif "health?game=loom" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(sorted((k["id"], k["own"], k["tag"]) for k in d["known"]))')" "[('12121212', None, 'friend'), ('78787878', 1, None)]"
 
 echo "Google Ads figures from the script in the account"

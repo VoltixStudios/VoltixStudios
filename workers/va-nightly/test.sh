@@ -328,6 +328,34 @@ is "the same waves again: nothing to mark"            "$(note marks_changed)|$(n
 python3 -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute(sys.argv[2]); c.commit()' "$DB" "UPDATE va_install SET events = 30 WHERE install = 'wa01'"
 fire
 is "one of a wave goes on to play: a player"          "$(mark wa01)|$(sql "SELECT build FROM va_daily_user WHERE install = 'wa01'")" "0|release"
+
+echo "Google's robots at each new version (31 December 2026)"
+python3 - "$DB" <<'PY'
+import sqlite3, sys, time
+DAY0 = 1767225600000
+now = int(time.time() * 1000)
+T = (now - DAY0) // 86400000
+c = sqlite3.connect(sys.argv[1])
+def put(iid, country, model, os, wv, src=None, platform="app", tester=None):
+    c.execute("INSERT INTO va_install (game, install, platform, first_seen, first_day, last_seen, vc_first, country, src_source, dev_model, dev_os, dev_webview, events, tester) "
+              "VALUES ('loom', ?, ?, ?, ?, ?, 60, ?, ?, ?, ?, ?, 40, ?)", (iid, platform, now - 9000000, T, now, country, src, model, os, wv, tester))
+put("xn01", "US", None, None, None)                                            # no phone model, an old WebView's id
+put("nr02", "US", "Google Pixel 6", "12", "91.0.4472.114", "google-play")
+put("nr03", "CN", "LGE Nexus 5", "11", "83.0.4103.106")
+put("nr04", "US", "QEMU Standard PC (i440FX + PIIX, 1996)", "8.1.0", "78.0.3904.108")
+put("nr05", "US", "Google Pixel 6 Pro", "12", "95.0.4638.74")
+put("xo01", "SA", None, None, None)                                            # the same from elsewhere
+put("no02", "US", None, None, None)                                            # an ordinary id
+put("xo03", "US", None, None, None, "google-ads")                              # came from an advert
+put("xo04", "US", "samsung SM-J701F", "9", "72.0.3626.121", "google-play")     # a real old phone
+put("no05", "US", "Google Pixel 6", "16", "159.0.8154.107", "google-play")     # a real Pixel 6
+put("no06", "US", "Google Pixel 8 Pro", "17", "159.0.8154.107", "google-play") # a real Pixel 8 Pro
+put("xo07", "US", None, None, None, tester=0)                                  # kept by hand
+c.commit()
+PY
+fire
+is "the five kinds of robot are caught"               "$(mark xn01)$(mark nr02)$(mark nr03)$(mark nr04)$(mark nr05)" "11111"
+is "and nobody who only resembles them"               "$(mark xo01)$(mark no02)$(mark xo03)$(mark xo04)$(mark no05)$(mark no06)$(mark xo07)" "0000000"
 stop
 
 echo

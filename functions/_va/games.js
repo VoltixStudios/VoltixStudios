@@ -226,8 +226,8 @@ const MATSURILIGHTS_EVENTS = [
   "app_open", "app_hidden", "js_error", "install_source", "consent_status", "first_session_step",
   "lesson_start", "lesson_skip", "lesson_done",
   "level_start", "level_end", "daily_done", "hint", "share", "setting", "reset",
-  // A piece of the village built (ML-060, versionCode 15).
-  "village_build",
+  // A piece of the village built (ML-060) and a neighbour who came to live in it (ML-062), versionCode 15.
+  "village_build", "village_guest",
   "earn", "spend", "festival_done", "past_open",
   "league_open", "league_level", "profile",
   "shop_open", "styles_open", "style", "style_set",

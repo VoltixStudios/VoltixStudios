@@ -72,6 +72,8 @@ const SOMBRA_EVENTS = [
   "review_asked", "rate_opened", "feedback_opened", "share", "notify_asked", "notify_answer", "reminder_planned", "notif_open",
   // The weekly Shadow Hunt and the Redeemed codex (versionCode 16, 8 December 2026).
   "hunt_started", "hunt_won", "codex_page",
+  // The choice of a power in the fight, and the stories watched or skipped (versionCode 27, S-053 and S-054).
+  "power_pick", "story",
   "app_open", "app_hidden", "js_error", "consent_status", "save_issue", "settings_changed",
   "install_source", "tutorial_begin", "tutorial_step", "tutorial_complete", "first_session_step",
   "level_start", "level_end", "player_died", "boss_fight", "special_used",
@@ -224,6 +226,8 @@ const MATSURILIGHTS_EVENTS = [
   "app_open", "app_hidden", "js_error", "install_source", "consent_status", "first_session_step",
   "lesson_start", "lesson_skip", "lesson_done",
   "level_start", "level_end", "daily_done", "hint", "share", "setting", "reset",
+  // A piece of the village built (ML-060, versionCode 15).
+  "village_build",
   "earn", "spend", "festival_done", "past_open",
   "league_open", "league_level", "profile",
   "shop_open", "styles_open", "style", "style_set",

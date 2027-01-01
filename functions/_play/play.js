@@ -44,8 +44,9 @@ export function nameFor(i, n) {
 }
 // A name the player chose from the two lists; its two digits stay the player's own.
 export function chosenName(i, a, b) { return WORDS_A[a] + ' ' + WORDS_B[b] + ' ' + String(10 + hash('n:' + i) % 90); }
-// The player icons, the game's crests (game/index.html AVATARS); which one a player shows is all that is kept.
-export const AVATARS = ['sakura', 'ume', 'tsuki', 'seigaiha', 'momiji', 'hanabi', 'kikyo', 'asanoha', 'yukiwa', 'icho', 'tomoe', 'kiku'];
+// The player's picture: the crests of versions before 15, then the masks (game/index.html AVATARS, ML-064); which one a player shows is all that is kept.
+export const AVATARS = ['sakura', 'ume', 'tsuki', 'seigaiha', 'momiji', 'hanabi', 'kikyo', 'asanoha', 'yukiwa', 'icho', 'tomoe', 'kiku',
+  'okame', 'hyottoko', 'neko', 'usagi', 'tanuki', 'kitsune', 'tengu', 'koomote', 'karasu', 'oni', 'menpo', 'hannya'];
 // What the group sees of a player (ML-031): playing, a tournament puzzle lit in the last three minutes;
 // live, the Tournament screen or a tournament puzzle in the last five; offline otherwise.
 export const presence = (now, seen, act) => act && now - act < 180000 ? 'playing' : seen && now - seen < 300000 ? 'live' : 'offline';
@@ -166,6 +167,33 @@ async function dailyStanding(db, d, i) {
 
 // A friend is named to the game by a handle, never by their id. It means something only to this player.
 const handleOf = (i, j) => hash('f:' + i + ':' + j).toString(36);
+// ---------- the week's ranking of everybody (ML-063) ----------
+// One light for each courtyard, or daily, lit without hints; whoever reached a number first is ahead at that number. The
+// queries below read only the rows they need from the index: the players ahead of this one, never the whole table twice.
+const AHEAD = 'SELECT COUNT(*) AS c FROM play_week WHERE g = ? AND w = ? AND (n > ? OR (n = ? AND at < ?)) AND i <> ?';
+async function weekPlace(db, w, i, n, at) { return 1 + (await db.prepare(AHEAD).bind(GAME, w, n, n, at, i).first()).c; }
+async function weekAdd(db, i, w, now) {
+  const key = [GAME, w, i], old = await db.prepare('SELECT n, at FROM play_week WHERE g = ? AND w = ? AND i = ?').bind(...key).first();
+  await db.batch([db.prepare('INSERT INTO play_week (g, w, i, n, at) VALUES (?, ?, ?, 1, ?) ON CONFLICT (g, w, i) DO UPDATE SET n = n + 1, at = excluded.at').bind(...key, now),
+    // old weeks go a few rows at a time, so that no request ever clears a table
+    db.prepare('DELETE FROM play_week WHERE g = ?1 AND w < ?2 AND (w, i) IN (SELECT w, i FROM play_week WHERE g = ?1 AND w < ?2 LIMIT 3)').bind(GAME, w - 1)]);
+  const was = old ? await weekPlace(db, w, i, old.n, old.at) : null, me = await weekMe(db, i, w);
+  return Object.assign({ was }, me);
+}
+// A player's place, how many are in the week, and the courtyards that would take them past the next one (null for the first).
+async function weekMe(db, i, w) {
+  const me = await db.prepare('SELECT n, at FROM play_week WHERE g = ? AND w = ? AND i = ?').bind(GAME, w, i).first();
+  const count = (await db.prepare('SELECT COUNT(*) AS c FROM play_week WHERE g = ? AND w = ?').bind(GAME, w).first()).c;
+  if (!me) return { w, count, rank: null, n: 0, up: null };
+  const rank = await weekPlace(db, w, i, me.n, me.at);
+  const next = rank > 1 ? await db.prepare('SELECT n FROM play_week WHERE g = ? AND w = ? ORDER BY n DESC, at LIMIT 1 OFFSET ?').bind(GAME, w, rank - 2).first() : null;
+  return { w, count, rank, n: me.n, up: next ? next.n - me.n + 1 : null };
+}
+async function weekRows(db, i, w, off, lim) {
+  const q = await db.prepare('SELECT k.i = ? AS me, k.n AS n, p.name AS name, p.av AS av FROM play_week k JOIN play_player p ON p.g = k.g AND p.i = k.i WHERE k.g = ? AND k.w = ? ORDER BY k.n DESC, k.at LIMIT ? OFFSET ?').bind(i, GAME, w, lim, off).all();
+  return (q.results || []).map((x, k) => ({ r: off + k + 1, name: x.name, av: x.av, n: x.n, me: x.me ? 1 : 0 }));
+}
+
 async function friendList(db, i, d) {
   const rows = (await db.prepare('SELECT f.j AS j, p.name AS name, p.av AS av, x.t AS t, x.h AS h FROM play_friend f JOIN play_player p ON p.g = f.g AND p.i = f.j LEFT JOIN play_daily x ON x.g = f.g AND x.i = f.j AND x.d = ? WHERE f.g = ? AND f.i = ? AND f.off = 0').bind(d, GAME, i).all()).results;
   const me = await db.prepare('SELECT p.name AS name, p.av AS av, x.t AS t, x.h AS h FROM play_player p LEFT JOIN play_daily x ON x.g = p.g AND x.i = p.i AND x.d = ? WHERE p.g = ? AND p.i = ?').bind(d, GAME, i).first();
@@ -290,7 +318,7 @@ async function route(request, env, now) {
       db.prepare('DELETE FROM play_friend WHERE g = ?1 AND j = ?2 AND i IN (SELECT j FROM play_friend WHERE g = ?1 AND i = ?2)').bind(GAME, b.i),
     ];
     for (let k = 0; k < marks.length; k += 90) { const part = marks.slice(k, k + 90); q.push(db.prepare(`DELETE FROM play_cseen WHERE g = ? AND wk IN (?, ?) AND h IN (${part.map(() => '?').join()})`).bind(GAME, w, w - 1, ...part)); }
-    for (const t of ['play_friend', 'play_link', 'play_player', 'play_daily', 'play_member', 'play_run']) q.push(db.prepare(`DELETE FROM ${t} WHERE g = ? AND i = ?`).bind(GAME, b.i));
+    for (const t of ['play_friend', 'play_link', 'play_player', 'play_daily', 'play_member', 'play_run', 'play_week']) q.push(db.prepare(`DELETE FROM ${t} WHERE g = ? AND i = ?`).bind(GAME, b.i));
     await db.batch(q);
     return json({ ok: 1 });
   }
@@ -312,16 +340,21 @@ async function route(request, env, now) {
     } else return json({ error: 'kind' }, 400);
     const bad = wrongWith(p, b.lamps, t); if (bad) return json({ error: bad }, 422);
     if (k === 'court') {
-      // Counted once for each phone, and only without hints. No player is made and no player is named.
+      // Counted once for each phone, and only without hints. No player is named with their time.
       const m = await seenKey(b.c, b.i);
       const dup = hints ? null : await db.prepare('SELECT 1 AS x FROM play_cseen WHERE g = ? AND wk IN (?, ?) AND h = ?').bind(GAME, w, w - 1, m).first();
       if (hints || dup) return json({ ok: 1, fresh: 0, court: courtStanding(await db.prepare('SELECT * FROM play_court WHERE g = ? AND c = ?').bind(GAME, b.c).first(), hints ? 0 : t, !!dup) });
       const c = 'b' + band(t);
+      // nt: lanterns the game itself gave in the first courtyards: it counts for the week, but its time is compared with nobody's
+      const nt = b.nt === 1 && b.wk === 1;
       const done = await db.batch([db.prepare('INSERT OR IGNORE INTO play_cseen (g, wk, h) VALUES (?, ?, ?)').bind(GAME, w, m),
-        db.prepare(`INSERT INTO play_court (g, c, n, ${c}) VALUES (?, ?, 1, 1) ON CONFLICT (g, c) DO UPDATE SET n = n + 1, ${c} = ${c} + 1 RETURNING *`).bind(GAME, b.c),
+        nt ? db.prepare('SELECT * FROM play_court WHERE g = ? AND c = ?').bind(GAME, b.c) : db.prepare(`INSERT INTO play_court (g, c, n, ${c}) VALUES (?, ?, 1, 1) ON CONFLICT (g, c) DO UPDATE SET n = n + 1, ${c} = ${c} + 1 RETURNING *`).bind(GAME, b.c),
         // old marks go a few at a time, so that no request ever clears a table
         db.prepare('DELETE FROM play_cseen WHERE g = ?1 AND wk < ?2 AND (wk, h) IN (SELECT wk, h FROM play_cseen WHERE g = ?1 AND wk < ?2 LIMIT 3)').bind(GAME, w - 1)]);
-      return json({ ok: 1, fresh: 1, court: courtStanding(done[1].results[0], t, true) });
+      const out = { ok: 1, fresh: 1, court: courtStanding(done[1].results[0], nt ? 0 : t, !nt) };
+      // From version 15 on the game asks for the week's ranking too: only then is a player made, and the courtyard counted for them
+      if (b.wk === 1) { await player(db, b.i, now); out.rk = await weekAdd(db, b.i, w, now); }
+      return json(out);
     }
     const pl = await player(db, b.i, now);
     let fresh;
@@ -353,6 +386,7 @@ async function route(request, env, now) {
     if (k === 'league') Object.assign(out, { run, mult: hints ? 1 : FAR.mult(run), acc: Math.round(FAR.accuracy(p, b.pl) * 100) });
     if (k === 'daily') {
       out.daily = await dailyStanding(db, d, b.i);
+      if (b.wk === 1 && fresh && hints === 0) out.rk = await weekAdd(db, b.i, w, now);
       if (b.fr === 1) out.friends = await friendList(db, b.i, d);   // the friends' board in the same request
     }
     return json(out);
@@ -364,6 +398,12 @@ async function route(request, env, now) {
     if (!st.ready) return json(Object.assign(st, { top: [] }));
     const top = (await db.prepare('SELECT p.name AS name, p.av AS av, d.t AS t, d.i = ? AS me FROM play_daily d JOIN play_player p ON p.g = d.g AND p.i = d.i WHERE d.g = ? AND d.d = ? AND d.h = 0 ORDER BY d.t, d.at LIMIT 20').bind(b.i, GAME, d).all()).results || [];
     return json(Object.assign(st, { top: top.map(r => ({ name: r.name, av: r.av, t: r.t, me: r.me ? 1 : 0 })) }));
+  }
+  if (path === 'week' && request.method === 'GET') {
+    // the first ten, and the player's own neighbours when they are further down
+    const me = await weekMe(db, b.i, w), list = await weekRows(db, b.i, w, 0, 10);
+    if (me.rank > 10) list.push(...await weekRows(db, b.i, w, Math.max(10, me.rank - 2), 3));
+    return json(Object.assign(me, { ends: weekEnd(w), list }));
   }
   if (path === 'court' && request.method === 'GET') {
     if (!courtBoard(b.c)) return json({ error: 'court' }, 400);

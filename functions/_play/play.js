@@ -46,7 +46,10 @@ export function nameFor(i, n) {
 export function chosenName(i, a, b) { return WORDS_A[a] + ' ' + WORDS_B[b] + ' ' + String(10 + hash('n:' + i) % 90); }
 // The player's picture: the crests of versions before 15, then the masks (game/index.html AVATARS, ML-064); which one a player shows is all that is kept.
 export const AVATARS = ['sakura', 'ume', 'tsuki', 'seigaiha', 'momiji', 'hanabi', 'kikyo', 'asanoha', 'yukiwa', 'icho', 'tomoe', 'kiku',
-  'okame', 'hyottoko', 'neko', 'usagi', 'tanuki', 'kitsune', 'tengu', 'koomote', 'karasu', 'oni', 'menpo', 'hannya'];
+  'okame', 'hyottoko', 'neko', 'usagi', 'tanuki', 'kitsune', 'tengu', 'koomote', 'karasu', 'oni', 'menpo', 'hannya',
+  'fukuro', 'saru', 'daruma', 'tora', 'hime', 'kappa', 'shika', 'yukionna', 'shishi', 'raijin', 'kin', 'ryu'];
+// Two masks are worn by last week's place, through this week only, and only if that many played (ML-065): nobody else is shown with one.
+export const WEEK_MASKS = { ryu: 1, shishi: 3 }, WEEK_MIN = 5;
 // What the group sees of a player (ML-031): playing, a tournament puzzle lit in the last three minutes;
 // live, the Tournament screen or a tournament puzzle in the last five; offline otherwise.
 export const presence = (now, seen, act) => act && now - act < 180000 ? 'playing' : seen && now - seen < 300000 ? 'live' : 'offline';
@@ -172,13 +175,22 @@ const handleOf = (i, j) => hash('f:' + i + ':' + j).toString(36);
 // queries below read only the rows they need from the index: the players ahead of this one, never the whole table twice.
 const AHEAD = 'SELECT COUNT(*) AS c FROM play_week WHERE g = ? AND w = ? AND (n > ? OR (n = ? AND at < ?)) AND i <> ?';
 async function weekPlace(db, w, i, n, at) { return 1 + (await db.prepare(AHEAD).bind(GAME, w, n, n, at, i).first()).c; }
-async function weekAdd(db, i, w, now) {
+// A mask grows with the lights won wearing it (ML-066): this is the count, and stage() what the others are shown.
+export const GROW = [10, 40];
+const stage = n => n >= GROW[1] ? 3 : n >= GROW[0] ? 2 : 1;
+async function weekAdd(db, i, w, now, av) {
   const key = [GAME, w, i], old = await db.prepare('SELECT n, at FROM play_week WHERE g = ? AND w = ? AND i = ?').bind(...key).first();
   await db.batch([db.prepare('INSERT INTO play_week (g, w, i, n, at) VALUES (?, ?, ?, 1, ?) ON CONFLICT (g, w, i) DO UPDATE SET n = n + 1, at = excluded.at').bind(...key, now),
     // old weeks go a few rows at a time, so that no request ever clears a table
     db.prepare('DELETE FROM play_week WHERE g = ?1 AND w < ?2 AND (w, i) IN (SELECT w, i FROM play_week WHERE g = ?1 AND w < ?2 LIMIT 3)').bind(GAME, w - 1)]);
+  let x = null;
+  if (AVATARS.includes(av)) {
+    const q = await db.batch([db.prepare('INSERT INTO play_mask (g, i, av, n) VALUES (?, ?, ?, 1) ON CONFLICT (g, i, av) DO UPDATE SET n = n + 1 RETURNING n').bind(GAME, i, av),
+      db.prepare("UPDATE play_player SET av = ? WHERE g = ? AND i = ? AND av = 'sakura'").bind(av, GAME, i)]);   // the mask the game gave a new player
+    x = q[0].results[0].n;
+  }
   const was = old ? await weekPlace(db, w, i, old.n, old.at) : null, me = await weekMe(db, i, w);
-  return Object.assign({ was }, me);
+  return Object.assign({ was, x }, me);
 }
 // A player's place, how many are in the week, and the courtyards that would take them past the next one (null for the first).
 async function weekMe(db, i, w) {
@@ -189,9 +201,15 @@ async function weekMe(db, i, w) {
   const next = rank > 1 ? await db.prepare('SELECT n FROM play_week WHERE g = ? AND w = ? ORDER BY n DESC, at LIMIT 1 OFFSET ?').bind(GAME, w, rank - 2).first() : null;
   return { w, count, rank, n: me.n, up: next ? next.n - me.n + 1 : null };
 }
-async function weekRows(db, i, w, off, lim) {
-  const q = await db.prepare('SELECT k.i = ? AS me, k.n AS n, p.name AS name, p.av AS av FROM play_week k JOIN play_player p ON p.g = k.g AND p.i = k.i WHERE k.g = ? AND k.w = ? ORDER BY k.n DESC, k.at LIMIT ? OFFSET ?').bind(i, GAME, w, lim, off).all();
-  return (q.results || []).map((x, k) => ({ r: off + k + 1, name: x.name, av: x.av, n: x.n, me: x.me ? 1 : 0 }));
+// the three first of last week, in order; nobody if too few played
+async function weekBest(db, w) {
+  const q = (await db.prepare('SELECT i FROM play_week WHERE g = ? AND w = ? ORDER BY n DESC, at LIMIT ?').bind(GAME, w - 1, WEEK_MIN).all()).results || [];
+  return q.length < WEEK_MIN ? [] : q.slice(0, 3).map(x => x.i);
+}
+const shownAv = (av, i, best) => WEEK_MASKS[av] && !(best.indexOf(i) >= 0 && best.indexOf(i) < WEEK_MASKS[av]) ? 'sakura' : av;
+async function weekRows(db, i, w, off, lim, best) {
+  const q = await db.prepare('SELECT k.i AS i, k.i = ? AS me, k.n AS n, p.name AS name, p.av AS av, m.n AS x FROM play_week k JOIN play_player p ON p.g = k.g AND p.i = k.i LEFT JOIN play_mask m ON m.g = k.g AND m.i = k.i AND m.av = p.av WHERE k.g = ? AND k.w = ? ORDER BY k.n DESC, k.at LIMIT ? OFFSET ?').bind(i, GAME, w, lim, off).all();
+  return (q.results || []).map((x, k) => ({ r: off + k + 1, name: x.name, av: shownAv(x.av, x.i, best), lv: shownAv(x.av, x.i, best) === x.av ? stage(x.x || 0) : 1, n: x.n, me: x.me ? 1 : 0 }));
 }
 
 async function friendList(db, i, d) {
@@ -318,7 +336,7 @@ async function route(request, env, now) {
       db.prepare('DELETE FROM play_friend WHERE g = ?1 AND j = ?2 AND i IN (SELECT j FROM play_friend WHERE g = ?1 AND i = ?2)').bind(GAME, b.i),
     ];
     for (let k = 0; k < marks.length; k += 90) { const part = marks.slice(k, k + 90); q.push(db.prepare(`DELETE FROM play_cseen WHERE g = ? AND wk IN (?, ?) AND h IN (${part.map(() => '?').join()})`).bind(GAME, w, w - 1, ...part)); }
-    for (const t of ['play_friend', 'play_link', 'play_player', 'play_daily', 'play_member', 'play_run', 'play_week']) q.push(db.prepare(`DELETE FROM ${t} WHERE g = ? AND i = ?`).bind(GAME, b.i));
+    for (const t of ['play_friend', 'play_link', 'play_player', 'play_daily', 'play_member', 'play_run', 'play_week', 'play_mask']) q.push(db.prepare(`DELETE FROM ${t} WHERE g = ? AND i = ?`).bind(GAME, b.i));
     await db.batch(q);
     return json({ ok: 1 });
   }
@@ -353,7 +371,7 @@ async function route(request, env, now) {
         db.prepare('DELETE FROM play_cseen WHERE g = ?1 AND wk < ?2 AND (wk, h) IN (SELECT wk, h FROM play_cseen WHERE g = ?1 AND wk < ?2 LIMIT 3)').bind(GAME, w - 1)]);
       const out = { ok: 1, fresh: 1, court: courtStanding(done[1].results[0], nt ? 0 : t, !nt) };
       // From version 15 on the game asks for the week's ranking too: only then is a player made, and the courtyard counted for them
-      if (b.wk === 1) { await player(db, b.i, now); out.rk = await weekAdd(db, b.i, w, now); }
+      if (b.wk === 1) { await player(db, b.i, now); out.rk = await weekAdd(db, b.i, w, now, b.av); }
       return json(out);
     }
     const pl = await player(db, b.i, now);
@@ -386,7 +404,7 @@ async function route(request, env, now) {
     if (k === 'league') Object.assign(out, { run, mult: hints ? 1 : FAR.mult(run), acc: Math.round(FAR.accuracy(p, b.pl) * 100) });
     if (k === 'daily') {
       out.daily = await dailyStanding(db, d, b.i);
-      if (b.wk === 1 && fresh && hints === 0) out.rk = await weekAdd(db, b.i, w, now);
+      if (b.wk === 1 && fresh && hints === 0) out.rk = await weekAdd(db, b.i, w, now, b.av);
       if (b.fr === 1) out.friends = await friendList(db, b.i, d);   // the friends' board in the same request
     }
     return json(out);
@@ -401,9 +419,9 @@ async function route(request, env, now) {
   }
   if (path === 'week' && request.method === 'GET') {
     // the first ten, and the player's own neighbours when they are further down
-    const me = await weekMe(db, b.i, w), list = await weekRows(db, b.i, w, 0, 10);
-    if (me.rank > 10) list.push(...await weekRows(db, b.i, w, Math.max(10, me.rank - 2), 3));
-    return json(Object.assign(me, { ends: weekEnd(w), list }));
+    const me = await weekMe(db, b.i, w), best = await weekBest(db, w), list = await weekRows(db, b.i, w, 0, 10, best), before = await weekMe(db, b.i, w - 1);
+    if (me.rank > 10) list.push(...await weekRows(db, b.i, w, Math.max(10, me.rank - 2), 3, best));
+    return json(Object.assign(me, { ends: weekEnd(w), list, last: { rank: before.rank, count: before.count } }));
   }
   if (path === 'court' && request.method === 'GET') {
     if (!courtBoard(b.c)) return json({ error: 'court' }, 400);

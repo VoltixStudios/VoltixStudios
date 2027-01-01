@@ -21,6 +21,7 @@
 
 import { FAR } from './matsuri-rules.js';
 import { FROM, COURTS, DAILY, FIRST } from './boards.js';
+import { cleanName } from './names.js';
 
 export const GAME = 'matsurilights';
 const ID = /^[A-Za-z0-9-]{8,64}$/;
@@ -49,7 +50,7 @@ export const AVATARS = ['sakura', 'ume', 'tsuki', 'seigaiha', 'momiji', 'hanabi'
   'okame', 'hyottoko', 'neko', 'usagi', 'tanuki', 'kitsune', 'tengu', 'koomote', 'karasu', 'oni', 'menpo', 'hannya',
   'fukuro', 'saru', 'daruma', 'tora', 'hime', 'kappa', 'shika', 'yukionna', 'shishi', 'raijin', 'kin', 'ryu'];
 // Two masks are worn by last week's place, through this week only, and only if that many played (ML-065): nobody else is shown with one.
-export const WEEK_MASKS = { ryu: 1, shishi: 3 }, WEEK_MIN = 5;
+export const WEEK_MASKS = { ryu: 1, shishi: 3 }, WEEK_MIN = 3;
 // What the group sees of a player (ML-031): playing, a tournament puzzle lit in the last three minutes;
 // live, the Tournament screen or a tournament puzzle in the last five; offline otherwise.
 export const presence = (now, seen, act) => act && now - act < 180000 ? 'playing' : seen && now - seen < 300000 ? 'live' : 'offline';
@@ -206,16 +207,24 @@ async function weekBest(db, w) {
   const q = (await db.prepare('SELECT i FROM play_week WHERE g = ? AND w = ? ORDER BY n DESC, at LIMIT ?').bind(GAME, w - 1, WEEK_MIN).all()).results || [];
   return q.length < WEEK_MIN ? [] : q.slice(0, 3).map(x => x.i);
 }
+// ---------- names the players type (ML-068) ----------
+// tn is the typed name, beside the one the game gave, which never goes away. Only a game that can report and hide a name (version 16 on, which
+// says ut: 1 in every request) is sent typed ones; older versions, and the page a link opens, go on seeing the given name.
+// Three players who report a name take it from whoever wears it, and nobody can have it again.
+export const REPORTS_MAX = 3;
+const typedNames = db => ({ prepare: q => db.prepare(q.replaceAll('p.name AS name', 'COALESCE(p.tn, p.name) AS name, p.tn IS NOT NULL AS ty')), batch: l => db.batch(l) });
+const nameKey = n => n.normalize('NFKC').toLowerCase().replace(/[\s'_-]/gu, '');
+const ty = x => x.ty ? { ty: 1 } : {};
 const shownAv = (av, i, best) => WEEK_MASKS[av] && !(best.indexOf(i) >= 0 && best.indexOf(i) < WEEK_MASKS[av]) ? 'sakura' : av;
 async function weekRows(db, i, w, off, lim, best) {
   const q = await db.prepare('SELECT k.i AS i, k.i = ? AS me, k.n AS n, p.name AS name, p.av AS av, m.n AS x FROM play_week k JOIN play_player p ON p.g = k.g AND p.i = k.i LEFT JOIN play_mask m ON m.g = k.g AND m.i = k.i AND m.av = p.av WHERE k.g = ? AND k.w = ? ORDER BY k.n DESC, k.at LIMIT ? OFFSET ?').bind(i, GAME, w, lim, off).all();
-  return (q.results || []).map((x, k) => ({ r: off + k + 1, name: x.name, av: shownAv(x.av, x.i, best), lv: shownAv(x.av, x.i, best) === x.av ? stage(x.x || 0) : 1, n: x.n, me: x.me ? 1 : 0 }));
+  return (q.results || []).map((x, k) => ({ r: off + k + 1, name: x.name, av: shownAv(x.av, x.i, best), lv: shownAv(x.av, x.i, best) === x.av ? stage(x.x || 0) : 1, n: x.n, me: x.me ? 1 : 0, ...ty(x) }));
 }
 
 async function friendList(db, i, d) {
   const rows = (await db.prepare('SELECT f.j AS j, p.name AS name, p.av AS av, x.t AS t, x.h AS h FROM play_friend f JOIN play_player p ON p.g = f.g AND p.i = f.j LEFT JOIN play_daily x ON x.g = f.g AND x.i = f.j AND x.d = ? WHERE f.g = ? AND f.i = ? AND f.off = 0').bind(d, GAME, i).all()).results;
   const me = await db.prepare('SELECT p.name AS name, p.av AS av, x.t AS t, x.h AS h FROM play_player p LEFT JOIN play_daily x ON x.g = p.g AND x.i = p.i AND x.d = ? WHERE p.g = ? AND p.i = ?').bind(d, GAME, i).first();
-  const list = rows.map(r => ({ f: handleOf(i, r.j), name: r.name, av: r.av, t: r.t ?? null, h: r.h ?? null, me: 0 }));
+  const list = rows.map(r => ({ f: handleOf(i, r.j), name: r.name, av: r.av, t: r.t ?? null, h: r.h ?? null, me: 0, ...ty(r) }));
   if (me) list.push({ f: null, name: me.name, av: me.av, t: me.t ?? null, h: me.h ?? null, me: 1 });
   // without hints by time, then with hints by time, then those who have not lit it yet
   const key = r => r.t === null ? 2 : r.h ? 1 : 0;
@@ -276,7 +285,7 @@ export async function handle(request, env, now = Date.now()) {
 
 async function route(request, env, now) {
   if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
-  const db = env.PLAY_DB;
+  let db = env.PLAY_DB;
   if (!db || typeof db.prepare !== 'function') return json({ error: 'no store' }, 503);
   if (env.PLAY_OFF === '1') return json({ error: 'off' }, 503);
   const ip = request.headers.get('CF-Connecting-IP');
@@ -289,6 +298,7 @@ async function route(request, env, now) {
   }
   else b = Object.fromEntries(url.searchParams);
   if (b.g !== GAME) return json({ error: 'game' }, 400);
+  const ut = b.ut == 1, own = p => ut && p.tn || p.name; if (ut) db = typedNames(db);
 
   // A link looked at, or opened. GET open says what it is and needs no player (the page of the site has none);
   // POST accept also makes the two friends.
@@ -300,18 +310,18 @@ async function route(request, env, now) {
     if (!l || (l.b && now - l.at > LINK_DAYS * DAY)) { if (ip) over('code:' + ip, 9, 600000, now); return json({ error: 'code' }, 404); }
     // the board and the time are also written in the link, for people to read; the server's are the true ones
     if ((b.b !== undefined && b.b !== l.b) || (b.t !== undefined && Number(b.t) !== l.t)) return json({ error: 'altered' }, 409);
-    const out = Object.assign({ name: l.name, av: l.av }, about(l));
+    const out = Object.assign({ name: l.name, av: l.av, ...ty(l) }, about(l));
     if (path === 'open') return json(out);
     if (l.i === b.i) return json(Object.assign(out, { self: 1, friend: 0, fresh: 0 }));
     const p = await player(db, b.i, now);
-    return json(Object.assign(out, { self: 0, you: p.name }, await befriend(db, b.i, l.i)));
+    return json(Object.assign(out, { self: 0, you: own(p) }, await befriend(db, b.i, l.i)));
   }
 
   if (typeof b.i !== 'string' || !ID.test(b.i)) return json({ error: 'install' }, 400);
   const today = dayNum(now), w = weekOf(now), near = d => typeof d === 'string' && Math.abs(strDay(d) - today) <= 1;
   if (path === 'hello' && request.method === 'POST') {
     const p = await player(db, b.i, now);
-    return json({ name: p.name, tier: p.tier, av: p.av });
+    return json({ name: own(p), tier: p.tier, av: p.av });
   }
   if (path === 'avatar' && request.method === 'POST') {
     if (!AVATARS.includes(b.av)) return json({ error: 'avatar' }, 400);
@@ -322,11 +332,27 @@ async function route(request, env, now) {
   if (path === 'name' && request.method === 'POST') {
     const p = await player(db, b.i, now);
     const n = p.renamed_day === today ? p.renames : 0;
-    if (n >= 3) return json({ error: 'renames', name: p.name }, 429);
+    if (n >= 3) return json({ error: 'renames', name: own(p) }, 429);
+    if (b.t !== undefined) {
+      const tn = cleanName(b.t);
+      if (!tn || await db.prepare('SELECT 1 AS x FROM play_badname WHERE g = ? AND t = ?').bind(GAME, nameKey(tn)).first()) return json({ error: 'name', name: own(p) }, 400);
+      await db.prepare('UPDATE play_player SET tn = ?, tk = ?, renames = ?, renamed_day = ? WHERE g = ? AND i = ?').bind(tn, nameKey(tn), n + 1, today, GAME, b.i).run();
+      return json({ name: tn });
+    }
     const chose = Number.isInteger(b.a) && Number.isInteger(b.b) && b.a >= 0 && b.a < WORDS_A.length && b.b >= 0 && b.b < WORDS_B.length;
     const name = chose ? chosenName(b.i, b.a, b.b) : nameFor(b.i, p.created % 1000 + (p.renames || 0) + 1 + n * 7);
-    await db.prepare('UPDATE play_player SET name = ?, renames = ?, renamed_day = ? WHERE g = ? AND i = ?').bind(name, n + 1, today, GAME, b.i).run();
+    await db.prepare('UPDATE play_player SET name = ?, tn = NULL, tk = NULL, renames = ?, renamed_day = ? WHERE g = ? AND i = ?').bind(name, n + 1, today, GAME, b.i).run();
     return json({ name });
+  }
+  if (path === 'report' && request.method === 'POST') {
+    // A name typed by a player that another finds offensive. It is the name that is counted, so no id of anybody is sent or answered.
+    if (typeof b.t !== 'string' || b.t.length > 60) return json({ error: 'name' }, 400);
+    const t = nameKey(b.t), worn = await db.prepare('SELECT 1 AS x FROM play_player WHERE g = ? AND tk = ? AND i <> ? LIMIT 1').bind(GAME, t, b.i).first();
+    if (!worn) return json({ ok: 1 });
+    await db.prepare('INSERT OR IGNORE INTO play_report (g, t, i, at) VALUES (?, ?, ?, ?)').bind(GAME, t, b.i, now).run();
+    if ((await db.prepare('SELECT COUNT(*) AS c FROM play_report WHERE g = ? AND t = ?').bind(GAME, t).first()).c >= REPORTS_MAX)
+      await db.batch([db.prepare('INSERT OR IGNORE INTO play_badname (g, t, at) VALUES (?, ?, ?)').bind(GAME, t, now), db.prepare('UPDATE play_player SET tn = NULL, tk = NULL WHERE g = ? AND tk = ?').bind(GAME, t)]);
+    return json({ ok: 1 });
   }
   if (path === 'forget' && request.method === 'POST') {
     // Nothing here grows with how long they have played: the free plan allows a request 50 queries of 100 values.
@@ -336,7 +362,7 @@ async function route(request, env, now) {
       db.prepare('DELETE FROM play_friend WHERE g = ?1 AND j = ?2 AND i IN (SELECT j FROM play_friend WHERE g = ?1 AND i = ?2)').bind(GAME, b.i),
     ];
     for (let k = 0; k < marks.length; k += 90) { const part = marks.slice(k, k + 90); q.push(db.prepare(`DELETE FROM play_cseen WHERE g = ? AND wk IN (?, ?) AND h IN (${part.map(() => '?').join()})`).bind(GAME, w, w - 1, ...part)); }
-    for (const t of ['play_friend', 'play_link', 'play_player', 'play_daily', 'play_member', 'play_run', 'play_week', 'play_mask']) q.push(db.prepare(`DELETE FROM ${t} WHERE g = ? AND i = ?`).bind(GAME, b.i));
+    for (const t of ['play_friend', 'play_link', 'play_player', 'play_daily', 'play_member', 'play_run', 'play_week', 'play_mask', 'play_report']) q.push(db.prepare(`DELETE FROM ${t} WHERE g = ? AND i = ?`).bind(GAME, b.i));
     await db.batch(q);
     return json({ ok: 1 });
   }
@@ -400,7 +426,7 @@ async function route(request, env, now) {
       await membership(db, me, w, true);
       await db.prepare('UPDATE play_member SET pts = pts + ? WHERE g = ? AND w = ? AND i = ?').bind(pts, GAME, w, b.i).run();
     }
-    const out = { ok: 1, fresh: fresh ? 1 : 0, pts, name: pl.name, week: w };
+    const out = { ok: 1, fresh: fresh ? 1 : 0, pts, name: own(pl), week: w };
     if (k === 'league') Object.assign(out, { run, mult: hints ? 1 : FAR.mult(run), acc: Math.round(FAR.accuracy(p, b.pl) * 100) });
     if (k === 'daily') {
       out.daily = await dailyStanding(db, d, b.i);
@@ -415,7 +441,7 @@ async function route(request, env, now) {
     const st = await dailyStanding(db, d, b.i);
     if (!st.ready) return json(Object.assign(st, { top: [] }));
     const top = (await db.prepare('SELECT p.name AS name, p.av AS av, d.t AS t, d.i = ? AS me FROM play_daily d JOIN play_player p ON p.g = d.g AND p.i = d.i WHERE d.g = ? AND d.d = ? AND d.h = 0 ORDER BY d.t, d.at LIMIT 20').bind(b.i, GAME, d).all()).results || [];
-    return json(Object.assign(st, { top: top.map(r => ({ name: r.name, av: r.av, t: r.t, me: r.me ? 1 : 0 })) }));
+    return json(Object.assign(st, { top: top.map(r => ({ name: r.name, av: r.av, t: r.t, me: r.me ? 1 : 0, ...ty(r) })) }));
   }
   if (path === 'week' && request.method === 'GET') {
     // the first ten, and the player's own neighbours when they are further down
@@ -463,7 +489,7 @@ async function route(request, env, now) {
     await settle(db, b.i, w);
     const p = await player(db, b.i, now);
     const run = await db.prepare('SELECT last, run FROM play_run WHERE g = ? AND i = ? AND w = ?').bind(GAME, b.i, w).first();
-    const out = { week: w, ends: weekEnd(w), now, tier: p.tier, name: p.name, av: p.av, last: run ? run.last : -1, run: run ? run.run : 0, moved: p.moved_week === w - 1 ? p.moved : 0, joined: 0, group: [], up: 0, down: 0 };
+    const out = { week: w, ends: weekEnd(w), now, tier: p.tier, name: own(p), av: p.av, last: run ? run.last : -1, run: run ? run.run : 0, moved: p.moved_week === w - 1 ? p.moved : 0, joined: 0, group: [], up: 0, down: 0 };
     const m = await membership(db, p, w, false);
     if (m) {
       const rows = (await db.prepare('SELECT p.name AS name, p.av AS av, p.seen AS seen, p.act AS act, m.pts AS pts, m.i = ? AS me FROM play_member m JOIN play_player p ON p.g = m.g AND p.i = m.i WHERE m.g = ? AND m.w = ? AND m.grp = ? ORDER BY m.pts DESC, p.name').bind(b.i, GAME, w, m.grp).all()).results || [];

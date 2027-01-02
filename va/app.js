@@ -623,7 +623,65 @@
     return out;
   }
 
+  /* Matsuri Lights and Reef & Seek: the same page, each in its own words. */
+  const PUZZLE = {
+    matsurilights: { one: "Courtyard", many: "courtyards", won: "Lit", money: "Coins", purse: "coins", total: "levels_lit", totalName: "Courtyards lit", fest: true,
+      kinds: { course: "The festivals", daily: "Daily", past: "Past days and friends", league: "Week's tournament", market: "Night market", bonus: "Bonus courtyards" },
+      also: [["Village pieces", "village_build"], ["Neighbours", "village_guest"], ["Festivals finished", "festival_done"], ["Decorations got", "style"]] },
+    reefseek: { one: "Reef", many: "reefs", won: "Won", money: "Pearls", purse: "pearls", total: "best", totalName: "Deepest reef", fest: false,
+      kinds: { course: "The dive", daily: "Daily", past: "Past days", league: "Week's tournament" },
+      also: [["Second chances", "continue"], ["Upgrades", "upgrade"], ["New seas", "sea"], ["Friends joined", "friend"], ["Aquarium played", "aquarium_play"]] },
+  };
+  function puzzleProgress(d) {
+    const W = PUZZLE[d.pz], L = d.levels, fd = d.firstDay;
+    const players = sumBy(d.best, (r) => r.n), atLeast = (k) => sumBy(d.best.filter((r) => r.best >= k), (r) => r.n);
+    const born = (vc) => fd.filter((r) => vc === null || r.vc === vc);
+    const newbies = (vc) => sumBy(born(vc), (r) => r.n), fdAtLeast = (vc, k) => sumBy(born(vc).filter((r) => r.best >= k), (r) => r.n);
+    const med = (() => { let k = 0; for (const r of d.best) { k += r.n; if (k * 2 >= players) return r.best; } return null; })();
+    const P = (name) => d.places.find((r) => r.name === name) || { n: 0, players: 0 };
+    const verb = W.won.toLowerCase(), STEPS = [1, 2, 3, 4, 5, 7, 10, 15, 20, 30, 50, 75, 100];
+    const top = d.best.length ? Math.max(...d.best.map((r) => r.best)) : 0;
+    const out = [tiles([
+      ["Players on " + W.many, int(players), "since " + dayLabel(d.since)],
+      [W.won + " by each player", med === null ? "–" : String(med), "median, different " + W.many],
+      [W.won + " 10 or more", share(atLeast(10), players), "of those players"],
+      ["New players, 4 or more", share(fdAtLeast(null, 4), newbies(null)), verb + " on their first day"]])];
+    const vcs = [...new Set(fd.map((r) => r.vc))].sort((a, b) => b - a);
+    out.push(card("New players' first day, by version", h("div", { class: "small", text: "New players, by the version they started on, and how many " + verb + " at least that many " + W.many + " that day. Those who never opened one are counted." }),
+      vcs.length ? table(["Version", "New", "1", "2", "4", "7", "10", "15"],
+        vcs.map((v) => [v ? String(v) : "unknown", int(newbies(v))].concat([1, 2, 4, 7, 10, 15].map((k) => share(fdAtLeast(v, k), newbies(v)))))) : empty()));
+    out.push(h("div", { class: "grid2" },
+      card("How far players get", h("div", { class: "small", text: "Players who " + verb + " at least that many different " + W.many + " in the range, of every player who opened one." }),
+        players ? hbars(STEPS.filter((k) => k <= Math.max(top, 10)).map((k) => ({ label: k + (k === 1 ? " " + W.one.toLowerCase() : " " + W.many), n: atLeast(k) })), players) : empty()),
+      card("The lesson", h("div", { class: "small", text: "Players, in the range." }),
+        hbars([["Started it", "lesson_start"], ["Finished it", "lesson_done"], ["Skipped it", "lesson_skip"]].map(([l, n]) => ({ label: l, n: P(n).players })), P("lesson_start").players || null))));
+    const time = (r) => (r.seconds === null || r.seconds === undefined ? "–" : dur(r.seconds));
+    const rows = (some) => table([W.one, "Players", W.won].concat(W.fest ? [] : ["Lost"], ["Left", "Time", "Hints"]),
+      some.map((r) => [(W.fest ? "Festival " + r.f + ", " + r.lv : "Reef " + r.lv), int(r.players), share(r.won, r.players)]
+        .concat(W.fest ? [] : [int(r.lost)], [int(r.left_), time(r), int(r.hints || 0)])));
+    out.push(card(W.one + " by " + W.one.toLowerCase(), h("div", { class: "small", text: "Players: installs that opened it. " + W.won + ": of them, those who finished it. Left: times somebody went back without finishing. Time: the middle one of those finished. Hints: in all." }),
+      L.length ? rows(L.slice(0, 24)) : empty(),
+      L.length > 24 ? h("details", null, h("summary", { class: "small", text: "The other " + (L.length - 24), style: { cursor: "pointer", padding: "12px 0" } }), rows(L.slice(24))) : null));
+    out.push(card("Ways to play", d.kinds.length ? table(["Where", "Players", "Started", W.won].concat(W.fest ? [] : ["Lost"], ["Left"]),
+      d.kinds.map((r) => [W.kinds[r.kind] || String(r.kind || "unknown"), int(r.players), int(r.starts), int(r.won)].concat(W.fest ? [] : [int(r.lost)], [int(r.left_)]))) : empty()));
+    const led = (dir) => d.ledger.filter((r) => r.dir === dir && r.total > 0);
+    out.push(h("div", { class: "grid2" },
+      card(W.money, h("div", { class: "small", text: "In " + int(sumBy(led("earn"), (r) => r.total)) + ", out " + int(sumBy(led("spend"), (r) => r.total)) }),
+        hbars(led("earn").slice(0, 8).map((r) => ({ label: "+ " + String(r.what || "other").replace(/_/g, " "), n: r.total }))
+          .concat(led("spend").slice(0, 8).map((r) => ({ label: "− " + String(r.what || "other").replace(/_/g, " "), n: r.total }))), null)),
+      card("What else they did", h("div", { class: "small", text: "Times, in the range." }),
+        hbars(W.also.concat([["Dailies done", "daily_done"], ["Hints", "hint"], ["Ranking opened", "league_open"], ["Shop opened", "shop_open"], ["Shared", "share"],
+          ["Prize videos", "rewarded_ad_completed"], ["Other adverts", "interstitial_shown"]]).map(([l, n]) => ({ label: l, n: P(n).n })), null))));
+    const PL = d.players;
+    out.push(card("Players, latest first", h("div", { class: "small", text: "Each install's most recent state, from its user properties." }),
+      PL.length ? table(["Install", "Phone", "Last seen", W.totalName, W.money, "Days played", "Streak", "Version", "Events"],
+        PL.map((p) => [p.install, p.model || "unknown", p.t ? new Date(p.t).toISOString().slice(5, 16).replace("T", " ") : "–",
+          p.u[W.total] ?? "–", p.u[W.purse] ?? "–", p.u.days_played ?? "–", p.u.streak ?? "–", p.u.version_code ?? "–", int(p.events)])) : empty()));
+    return out;
+  }
+
   PAGES.progress = (d) => {
+    if (d.pz) return puzzleProgress(d);
     if (d.pf) return foundryProgress(d);
     if (d.ps) return squadronProgress(d);
     if (d.ash) return ashenProgress(d);

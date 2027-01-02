@@ -257,6 +257,7 @@ const PAGES = {
     if (c.game === "pocketfoundry") return foundryProgress(c);
     if (c.game === "papersquadron") return squadronProgress(c);
     if (c.game === "sombra") return ashenProgress(c);
+    if (c.game === "matsurilights" || c.game === "reefseek") return puzzleProgress(c);
     if (c.game !== "loom") return { note: "This game's progress pages arrive with its events." };
     const journey = await loomJourney(c);
     const R = `va_day_result WHERE game = ${c.G} AND played BETWEEN ${c.F} AND ${c.T}
@@ -727,6 +728,73 @@ async function foundryProgress(c) {
     GROUP BY name`);
   return { pf: true, since: from, orders, players: players.map((p) => ({ install: String(p.install).slice(0, 8), model: p.model, t: p.t, events: p.events,
     u: (() => { try { return JSON.parse(p.u) || {}; } catch (e) { return {}; } })() })), ledger, fails, places };
+}
+
+/* Matsuri Lights' and Reef & Seek's progress (2 January 2027): how many courtyards (or reefs) players finish, on their
+   first day by version and in the whole range; each one in turn; the other ways to play; coins or pearls; and one row per
+   player. Both games send the same level_start and level_end. A courtyard's `level` is its place in its festival, so the
+   two together name it, and "finished 4" means four different ones, in whatever order. An install's first day is the
+   first day the summary has of it, because these two games send no first_day of their own. Raw batches, so at most 90 days. */
+async function puzzleProgress(c) {
+  const from = Math.max(c.F, c.T - 89);
+  const X = (k) => `json_extract(e.value, '$.x.${k}')`;
+  const N = `json_extract(e.value, '$.n')`;
+  const D = `COALESCE(json_extract(e.value, '$.d'), b.day)`;
+  const E = `va_batch b, json_each(b.events) e WHERE b.game = ${c.G} AND b.day BETWEEN ${from} AND ${c.T}
+             AND ${c.BF(`COALESCE(${X("build")}, 'release')`)} AND ${c.PLAYERS("b.install")}`;
+  const ID = `COALESCE(${X("festival")}, 0) * 1000 + ${X("level")}`;
+  const COURSE = `${X("kind")} = 'course' AND ${X("level")} > 0`;
+  /* The middle time is picked in the same pass (timed, k, of_): a second reading for each level would read every batch again. */
+  const levels = await c.all(`WITH x AS (
+      SELECT b.install AS install, ${N} AS n, COALESCE(${X("festival")}, 0) AS f, ${X("level")} AS lv, ${X("success")} AS ok,
+             COALESCE(${X("left")}, 0) AS away, ${X("time_s")} AS secs, ${X("hints")} AS hints
+      FROM ${E} AND ${N} IN ('level_start', 'level_end') AND ${COURSE}),
+    y AS (SELECT *, n = 'level_end' AND ok = 1 AND secs IS NOT NULL AS timed FROM x),
+    w AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY f, lv, timed ORDER BY secs) AS k, COUNT(*) OVER (PARTITION BY f, lv, timed) AS of_ FROM y)
+    SELECT f, lv, COUNT(DISTINCT install) AS players,
+      COUNT(DISTINCT CASE WHEN n = 'level_end' AND ok = 1 THEN install END) AS won,
+      SUM(CASE WHEN n = 'level_end' AND ok = 0 AND away = 0 THEN 1 ELSE 0 END) AS lost,
+      SUM(CASE WHEN n = 'level_end' AND away = 1 THEN 1 ELSE 0 END) AS left_,
+      SUM(CASE WHEN n = 'level_end' THEN hints ELSE 0 END) AS hints,
+      MAX(CASE WHEN timed = 1 AND k = (of_ + 1) / 2 THEN secs END) AS seconds
+    FROM w GROUP BY f, lv ORDER BY f, lv LIMIT 400`);
+  /* How many different ones each player finished in the range (0: opened some, finished none). */
+  const best = await c.all(`SELECT best, COUNT(*) AS n FROM (
+      SELECT b.install, COUNT(DISTINCT CASE WHEN ${N} = 'level_end' AND ${X("success")} = 1 THEN ${ID} END) AS best
+      FROM ${E} AND ${N} IN ('level_start', 'level_end') AND ${COURSE} GROUP BY b.install) GROUP BY best ORDER BY best`);
+  /* New players on their first day, by the version they started on. Those who never opened one count at 0. */
+  const firstDay = await c.all(`WITH ${c.W}, born AS (SELECT install, MIN(day) AS fd FROM du GROUP BY install),
+    x AS (SELECT b.install AS install, ${D} AS d, COUNT(DISTINCT ${ID}) AS best
+      FROM ${E} AND ${N} = 'level_end' AND ${X("success")} = 1 AND ${COURSE} GROUP BY b.install, d)
+    SELECT COALESCE(d.vc, 0) AS vc, COALESCE(x.best, 0) AS best, COUNT(*) AS n
+    FROM born JOIN du d ON d.install = born.install AND d.day = born.fd
+    LEFT JOIN x ON x.install = born.install AND x.d = born.fd
+    WHERE born.fd BETWEEN ${from} AND ${c.T} AND ${c.PLAYERS("born.install")} GROUP BY 1, 2 ORDER BY 1, 2`);
+  const kinds = await c.all(`SELECT ${X("kind")} AS kind,
+      COUNT(DISTINCT b.install) AS players,
+      SUM(CASE WHEN ${N} = 'level_start' THEN 1 ELSE 0 END) AS starts,
+      SUM(CASE WHEN ${N} = 'level_end' AND ${X("success")} = 1 THEN 1 ELSE 0 END) AS won,
+      SUM(CASE WHEN ${N} = 'level_end' AND ${X("success")} = 0 AND COALESCE(${X("left")}, 0) = 0 THEN 1 ELSE 0 END) AS lost,
+      SUM(CASE WHEN ${N} = 'level_end' AND ${X("left")} = 1 THEN 1 ELSE 0 END) AS left_
+    FROM ${E} AND ${N} IN ('level_start', 'level_end') GROUP BY kind ORDER BY players DESC`);
+  const ledger = await c.all(`SELECT ${N} AS dir, CASE WHEN ${N} = 'earn' THEN COALESCE(${X("why")}, ${X("what")}) ELSE ${X("what")} END AS what,
+      SUM(${X("n")}) AS total, COUNT(*) AS n
+    FROM ${E} AND ${N} IN ('earn', 'spend') GROUP BY dir, what ORDER BY dir, total DESC`);
+  const places = await c.all(`SELECT ${N} AS name, COUNT(*) AS n, COUNT(DISTINCT b.install) AS players FROM ${E}
+    AND ${N} IN ('lesson_start', 'lesson_done', 'lesson_skip', 'daily_done', 'hint', 'continue', 'upgrade', 'sea', 'friend', 'aquarium_play',
+                 'village_build', 'village_guest', 'festival_done', 'style', 'league_open', 'profile', 'past_open', 'shop_open', 'share',
+                 'rewarded_ad_completed', 'interstitial_shown', 'purchase')
+    GROUP BY name`);
+  const players = await c.all(`SELECT p.install AS install, p.u AS u, p.t AS t, i.dev_model AS model, p.events AS events FROM (
+      SELECT b.install, json_extract(e.value, '$.u') AS u, json_extract(e.value, '$.t') AS t,
+             COUNT(*) OVER (PARTITION BY b.install) AS events,
+             ROW_NUMBER() OVER (PARTITION BY b.install
+                                ORDER BY json_extract(e.value, '$.u') IS NULL, json_extract(e.value, '$.t') DESC) AS rn
+      FROM ${E}) p LEFT JOIN va_install i ON i.game = ${c.G} AND i.install = p.install
+    WHERE p.rn = 1 ORDER BY p.t DESC LIMIT 30`);
+  return { pz: c.game, since: from, levels, best, firstDay, kinds, ledger, places,
+    players: players.map((p) => ({ install: String(p.install).slice(0, 8), model: p.model, t: p.t, events: p.events,
+      u: (() => { try { return JSON.parse(p.u) || {}; } catch (e) { return {}; } })() })) };
 }
 
 /* Paper Squadron's progress: per world, runs and how they ended (level_end carries level_name,

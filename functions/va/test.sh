@@ -300,6 +300,17 @@ post /collect "{\"v\":1,\"g\":\"pocketfoundry\",\"i\":\"$PFI\",\"p\":\"app\",\"v
 post /collect "{\"v\":1,\"g\":\"papersquadron\",\"i\":\"$PSQ\",\"p\":\"app\",\"vc\":50,\"e\":[
   {\"n\":\"purchase_failed\",\"t\":$NOW,\"s\":\"a1\",\"d\":$TD,\"x\":{\"build\":\"release\",\"item_id\":\"paper_pack\",\"reason\":\"PaymentDeclined\"}},
   {\"n\":\"iap_cancelled\",\"t\":$NOW,\"s\":\"a1\",\"d\":$TD,\"x\":{\"build\":\"release\",\"item_id\":\"paper_pack\"}}]}" >/dev/null
+# Matsuri Lights: a new player lights courtyards 1 and 2 of the first festival, leaves the 3rd, and plays the daily
+MLI=56565656-5656-4565-8565-565656565656
+post /collect "{\"v\":1,\"g\":\"matsurilights\",\"i\":\"$MLI\",\"p\":\"app\",\"vc\":16,\"e\":[
+  {\"n\":\"lesson_start\",\"t\":$NOW,\"s\":\"m1\",\"d\":$TD,\"x\":{\"build\":\"release\"}},
+  {\"n\":\"level_start\",\"t\":$NOW,\"s\":\"m1\",\"d\":$TD,\"x\":{\"build\":\"release\",\"kind\":\"course\",\"festival\":1,\"level\":1}},
+  {\"n\":\"level_end\",\"t\":$NOW,\"s\":\"m1\",\"d\":$TD,\"x\":{\"build\":\"release\",\"kind\":\"course\",\"festival\":1,\"level\":1,\"success\":1,\"left\":0,\"time_s\":30,\"hints\":1}},
+  {\"n\":\"level_end\",\"t\":$NOW,\"s\":\"m1\",\"d\":$TD,\"x\":{\"build\":\"release\",\"kind\":\"course\",\"festival\":1,\"level\":1,\"success\":1,\"left\":0,\"time_s\":50,\"hints\":0}},
+  {\"n\":\"level_end\",\"t\":$NOW,\"s\":\"m1\",\"d\":$TD,\"x\":{\"build\":\"release\",\"kind\":\"course\",\"festival\":1,\"level\":2,\"success\":1,\"left\":0,\"time_s\":40,\"hints\":0}},
+  {\"n\":\"level_end\",\"t\":$NOW,\"s\":\"m1\",\"d\":$TD,\"x\":{\"build\":\"release\",\"kind\":\"course\",\"festival\":1,\"level\":3,\"success\":0,\"left\":1,\"time_s\":9,\"hints\":0}},
+  {\"n\":\"level_end\",\"t\":$NOW,\"s\":\"m1\",\"d\":$TD,\"x\":{\"build\":\"release\",\"kind\":\"daily\",\"festival\":0,\"level\":0,\"success\":1,\"left\":0,\"time_s\":60,\"hints\":0}},
+  {\"n\":\"earn\",\"t\":$NOW,\"s\":\"m1\",\"d\":$TD,\"x\":{\"build\":\"release\",\"what\":\"coins\",\"n\":40,\"why\":\"daily\"},\"u\":{\"levels_lit\":2,\"coins\":70}}]}" >/dev/null
 is "Refresh now without a login is refused"                 "$(curl -s -o /dev/null -w '%{http_code}' -X POST "$U/va/api/refresh")" "401"
 is "Refresh now from another site is refused"               "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "Cookie: $COOKIE" -H 'Origin: https://evil.example' "$U/va/api/refresh")" "403"
 is "Refresh now runs the summary"                           "$(curl -s -X POST -H "Cookie: $COOKIE" "$U/va/api/refresh" | grep -o '"ok":true')" '"ok":true'
@@ -321,6 +332,10 @@ is "and 1.x's rung_solved is not counted twice"             "$(sql "SELECT wins 
 is "Loom's progress page shows the journey, level by level" "$(api "progress?game=loom&build=release" | pj2 'j=d["journey"]; print([(r["lv"], r["tier"], r["players"], r["solvers"], r["failed"], r["left_"], r["hints"]) for r in j["levels"]], [(r["best"], r["n"]) for r in j["best"]])')" "[(1, 'own', 1, 1, 0, 0, 0), (2, 'own', 1, 0, 1, 0, 1), (3, 'hard', 1, 0, 0, 1, 0)] [(1, 1)]"
 is "with its boosters, daily puzzle and player"             "$(api "progress?game=loom&build=release" | pj2 'j=d["journey"]; print([(r["name"], r["kind"], r["source"]) for r in j["boosters"]], sorted(r["name"] for r in j["places"]), [(p["install"], p["u"]["best_level"]) for p in j["players"]])')" "[('hint_taken', 'cut', 'coins')] ['puzzle_solved', 'puzzle_started'] [('67676767', 1)]"
 is "and its new player's first day"                         "$(api "progress?game=loom&build=release" | pj2 'print([(r["best"], r["n"]) for r in d["journey"]["firstDay"]])')" "[(1, 1)]"
+is "Matsuri Lights' progress page shows each courtyard"     "$(api "progress?game=matsurilights&build=release" | pj2 'print(d.get("pz"), [(r["f"], r["lv"], r["players"], r["won"], r["left_"], r["hints"], r["seconds"]) for r in d["levels"]])')" "matsurilights [(1, 1, 1, 1, 0, 1, 30), (1, 2, 1, 1, 0, 0, 40), (1, 3, 1, 0, 1, 0, None)]"
+is "and its new player's first day, by version, each courtyard once" "$(api "progress?game=matsurilights&build=release" | pj2 'print([(r["vc"], r["best"], r["n"]) for r in d["firstDay"]], [(r["best"], r["n"]) for r in d["best"]])')" "[(16, 2, 1)] [(2, 1)]"
+is "and the daily apart, the coins and the player"          "$(api "progress?game=matsurilights&build=release" | pj2 'print([(r["kind"], r["won"]) for r in d["kinds"] if r["kind"] == "daily"], [(r["dir"], r["what"], r["total"]) for r in d["ledger"]], [(p["install"], p["u"]["levels_lit"]) for p in d["players"]])')" "[('daily', 1)] [('earn', 'daily', 40)] [('56565656', 2)]"
+is "Reef & Seek has the same page, empty here"              "$(api "progress?game=reefseek&build=release" | pj2 'print(d.get("pz"), d["levels"], d["players"])')" "reefseek [] []"
 is "Paper Squadron's progress page has its world, boss and pack" "$(api "progress?game=papersquadron&build=release" | python3 -c 'import json,sys; d=json.load(sys.stdin); w=d["worlds"][0]; print(d.get("ps"), w["world"], w["won"], w["bosses"], d["packs"]["n"], d["short"]["n"])')" "True classroom 1 1 1 1"
 is "its level_end counts as the day's win, with its time in game" "$(sql "SELECT wins, seconds FROM va_daily_user WHERE game = 'papersquadron' AND install = '$PSQ'")" "1|240"
 is "and Loom's own progress page never lists it"              "$(api "progress?game=loom&build=all" | grep -c '"pf":true')" "0"
